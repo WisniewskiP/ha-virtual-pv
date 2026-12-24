@@ -1,1 +1,3 @@
-pytest-homeassistant-custom-component
+pytest-homeassistant-custom-component==0.13.375
+# newer versions do not fit this Home Assistant's test fixtures (recover_adapter is gone)
+habluetooth==8.0.0
