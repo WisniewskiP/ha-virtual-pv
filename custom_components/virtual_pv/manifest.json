@@ -1,0 +1,16 @@
+{
+  "domain": "virtual_pv",
+  "name": "Virtual PV",
+  "after_dependencies": [
+    "recorder"
+  ],
+  "codeowners": ["@WisniewskiP"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/WisniewskiP/ha-virtual-pv",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/WisniewskiP/ha-virtual-pv/issues",
+  "requirements": [],
+  "version": "0.7.0"
+}

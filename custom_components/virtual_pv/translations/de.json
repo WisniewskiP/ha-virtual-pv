@@ -1,0 +1,278 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Virtuelle PV-Anlage",
+        "description": "Eine modellierte PV-Anlage auf Basis deiner echten Netzmessung. Nur Standort, Neigung, Ausrichtung und Datumsangaben werden an Open-Meteo gesendet.\n\nWetterdaten von Open-Meteo.com. Der kostenlose Dienst ist **nur für nicht-kommerzielle Nutzung**, siehe die [Nutzungsbedingungen]({terms_url}).",
+        "data": {
+          "name": "Name",
+          "latitude": "Breitengrad",
+          "longitude": "Längengrad",
+          "grid_import_power": "Netzbezug-Leistung (W, oder vorzeichenbehaftet: + Bezug / − Einspeisung)",
+          "grid_export_power": "Einspeise-Leistung (optional)",
+          "existing_pv_power": "Leistung vorhandene PV (optional)",
+          "existing_pv_mode": "Vorhandene PV im Szenario",
+          "excluded_loads": "Ausgeschlossene Verbraucher (aus der Hauslast herausgerechnet, z. B. Wallbox)",
+          "added_loads": "Hinzugefügte Verbraucher (zur Hauslast addiert, z. B. geplantes Laden)"
+        }
+      },
+      "system": {
+        "title": "Wechselrichter, Einspeisegrenze",
+        "description": "Wirkungsgrad: 100 % lassen, wenn die Verluste der Flächen (Standard 14 %) den Wechselrichter schon enthalten.",
+        "data": {
+          "ac_limit_kw": "AC-Grenze Wechselrichter",
+          "inverter_efficiency_pct": "Wirkungsgrad Wechselrichter",
+          "export_limit_mode": "Einspeisegrenze",
+          "export_limit_kw": "Einspeisegrenze (kW)",
+          "export_limit_pct": "Einspeisegrenze (% der kWp)"
+        }
+      },
+      "plane": {
+        "title": "Erste PV-Fläche",
+        "description": "Azimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
+        "data": {
+          "plane_name": "Name der Fläche",
+          "kwp": "Spitzenleistung",
+          "tilt": "Neigung (0 = flach, 90 = senkrecht)",
+          "azimuth": "Azimut",
+          "losses_pct": "Systemverluste",
+          "temp_coef_pct": "Temperaturkoeffizient",
+          "calibration": "Kalibrierfaktor",
+          "start_date": "Installiert ab (optional)"
+        },
+        "data_description": {
+          "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
+        }
+      },
+      "history": {
+        "title": "Historie",
+        "description": "Das virtuelle System ab einem Startdatum bis jetzt berechnen, damit Diagramme und das Energie-Dashboard es ab diesem Datum zeigen. Nutzt die Satelliten- und Wetterdaten von Open-Meteo und die Langzeitstatistik der Quellen. Optional andere Sensoren für die Historie wählen: ein Zähler (kWh) hat meist eine längere Historie als ein Leistungssensor.",
+        "data": {
+          "history_start": "Historie berechnen ab",
+          "history_grid_import": "Netzbezug (Historie)",
+          "history_grid_export": "Netzeinspeisung (Historie)",
+          "history_existing_pv": "Vorhandene PV (Historie)",
+          "history_excluded_loads": "Ausgeschlossene Verbraucher (Historie)",
+          "history_added_loads": "Hinzugefügte Verbraucher (Historie)"
+        },
+        "data_description": {
+          "history_start": "Leer = keine Historie. Änderungen berechnen die Historie automatisch neu.",
+          "history_grid_import": "Leistungs- oder Energiesensor. Leer = der Live-Sensor für Netzbezug.",
+          "history_grid_export": "Leistungs- oder Energiesensor. Nötig, wenn der Historien-Bezugssensor nur Bezug zählt. Leer = der Live-Sensor.",
+          "history_existing_pv": "Leer = der Live-Sensor.",
+          "history_excluded_loads": "Leer = die Live-Sensoren.",
+          "history_added_loads": "Leer = die Live-Sensoren."
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "Bezug und Einspeisung müssen verschiedene Sensoren sein.",
+      "grid_in_loads": "Der Netzsensor kann nicht gleichzeitig ausgeschlossener oder hinzugefügter Verbraucher sein.",
+      "required_for_mode": "Für die gewählte Einspeisegrenze erforderlich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Quellen und Verbraucher",
+        "data": {
+          "grid_import_power": "Netzbezug-Leistung (W, oder vorzeichenbehaftet: + Bezug / − Einspeisung)",
+          "grid_export_power": "Einspeise-Leistung (optional)",
+          "existing_pv_power": "Leistung vorhandene PV (optional)",
+          "existing_pv_mode": "Vorhandene PV im Szenario",
+          "excluded_loads": "Ausgeschlossene Verbraucher (aus der Hauslast herausgerechnet, z. B. Wallbox)",
+          "added_loads": "Hinzugefügte Verbraucher (zur Hauslast addiert, z. B. geplantes Laden)"
+        }
+      },
+      "system": {
+        "title": "Wechselrichter, Einspeisegrenze",
+        "description": "Wirkungsgrad: 100 % lassen, wenn die Verluste der Flächen (Standard 14 %) den Wechselrichter schon enthalten.",
+        "data": {
+          "ac_limit_kw": "AC-Grenze Wechselrichter",
+          "inverter_efficiency_pct": "Wirkungsgrad Wechselrichter",
+          "export_limit_mode": "Einspeisegrenze",
+          "export_limit_kw": "Einspeisegrenze (kW)",
+          "export_limit_pct": "Einspeisegrenze (% der kWp)"
+        }
+      },
+      "history": {
+        "title": "Historie",
+        "description": "Das virtuelle System ab einem Startdatum bis jetzt berechnen, damit Diagramme und das Energie-Dashboard es ab diesem Datum zeigen. Nutzt die Satelliten- und Wetterdaten von Open-Meteo und die Langzeitstatistik der Quellen. Optional andere Sensoren für die Historie wählen: ein Zähler (kWh) hat meist eine längere Historie als ein Leistungssensor.",
+        "data": {
+          "history_start": "Historie berechnen ab",
+          "history_grid_import": "Netzbezug (Historie)",
+          "history_grid_export": "Netzeinspeisung (Historie)",
+          "history_existing_pv": "Vorhandene PV (Historie)",
+          "history_excluded_loads": "Ausgeschlossene Verbraucher (Historie)",
+          "history_added_loads": "Hinzugefügte Verbraucher (Historie)"
+        },
+        "data_description": {
+          "history_start": "Leer = keine Historie. Änderungen berechnen die Historie automatisch neu.",
+          "history_grid_import": "Leistungs- oder Energiesensor. Leer = der Live-Sensor für Netzbezug.",
+          "history_grid_export": "Leistungs- oder Energiesensor. Nötig, wenn der Historien-Bezugssensor nur Bezug zählt. Leer = der Live-Sensor.",
+          "history_existing_pv": "Leer = der Live-Sensor.",
+          "history_excluded_loads": "Leer = die Live-Sensoren.",
+          "history_added_loads": "Leer = die Live-Sensoren."
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "Bezug und Einspeisung müssen verschiedene Sensoren sein.",
+      "grid_in_loads": "Der Netzsensor kann nicht gleichzeitig ausgeschlossener oder hinzugefügter Verbraucher sein.",
+      "required_for_mode": "Für die gewählte Einspeisegrenze erforderlich."
+    }
+  },
+  "config_subentries": {
+    "plane": {
+      "entry_type": "PV-Fläche",
+      "initiate_flow": {
+        "user": "PV-Fläche hinzufügen"
+      },
+      "step": {
+        "user": {
+          "title": "PV-Fläche",
+          "description": "Azimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
+          "data": {
+            "plane_name": "Name der Fläche",
+            "kwp": "Spitzenleistung",
+            "tilt": "Neigung (0 = flach, 90 = senkrecht)",
+            "azimuth": "Azimut",
+            "losses_pct": "Systemverluste",
+            "temp_coef_pct": "Temperaturkoeffizient",
+            "calibration": "Kalibrierfaktor",
+            "start_date": "Installiert ab (optional)"
+          },
+          "data_description": {
+            "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
+          }
+        },
+        "reconfigure": {
+          "title": "PV-Fläche",
+          "description": "Azimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
+          "data": {
+            "plane_name": "Name der Fläche",
+            "kwp": "Spitzenleistung",
+            "tilt": "Neigung (0 = flach, 90 = senkrecht)",
+            "azimuth": "Azimut",
+            "losses_pct": "Systemverluste",
+            "temp_coef_pct": "Temperaturkoeffizient",
+            "calibration": "Kalibrierfaktor",
+            "start_date": "Installiert ab (optional)"
+          },
+          "data_description": {
+            "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Die PV-Fläche wurde geändert."
+      }
+    }
+  },
+  "selector": {
+    "existing_pv_mode": {
+      "options": {
+        "keep": "Behalten (zählt zur virtuellen PV)",
+        "replace": "Ersetzen (fällt aus dem Szenario)"
+      }
+    },
+    "export_limit_mode": {
+      "options": {
+        "off": "Aus",
+        "kw": "Feste kW",
+        "percent": "Prozent der kWp"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "pv_power": {
+        "name": "PV-Leistung"
+      },
+      "house_load_power": {
+        "name": "Hauslast"
+      },
+      "virtual_grid_power": {
+        "name": "Virtuelle Netzleistung"
+      },
+      "pv_energy": {
+        "name": "PV-Energie"
+      },
+      "pv_energy_daily": {
+        "name": "PV-Energie täglich"
+      },
+      "pv_energy_weekly": {
+        "name": "PV-Energie wöchentlich"
+      },
+      "pv_energy_monthly": {
+        "name": "PV-Energie monatlich"
+      },
+      "virtual_grid_import": {
+        "name": "Virtueller Netzbezug"
+      },
+      "virtual_grid_export": {
+        "name": "Virtuelle Einspeisung"
+      },
+      "curtailed_energy": {
+        "name": "Abgeregelte Energie"
+      },
+      "grid_energy_saved": {
+        "name": "Eingesparte Netzenergie"
+      },
+      "weather_age": {
+        "name": "Alter der Wetterdaten"
+      },
+      "plane_pv_power": {
+        "name": "PV-Leistung"
+      },
+      "plane_irradiance": {
+        "name": "Einstrahlung"
+      }
+    },
+    "binary_sensor": {
+      "weather_problem": {
+        "name": "Problem Wetterdaten"
+      }
+    }
+  },
+  "services": {
+    "reset_counters": {
+      "name": "Zähler zurücksetzen",
+      "description": "Setzt alle Energiezähler eines Virtual-PV-Systems auf 0, für einen neuen Vergleichszeitraum.",
+      "fields": {
+        "config_entry_id": {
+          "name": "System",
+          "description": "Das Virtual-PV-System."
+        }
+      }
+    },
+    "rebuild_history": {
+      "name": "Historie neu berechnen",
+      "description": "Die nachberechnete Historie eines Virtual-PV-Systems neu berechnen (z. B. nach Änderung von kWp oder Neigung). Nur die eigenen Statistiken dieser Integration werden geändert.",
+      "fields": {
+        "config_entry_id": {
+          "name": "System",
+          "description": "Das Virtual-PV-System."
+        },
+        "confirm": {
+          "name": "Bestätigen",
+          "description": "Muss an sein: die Historien-Statistik wird neu geschrieben."
+        }
+      }
+    },
+    "clear_history": {
+      "name": "Historie löschen",
+      "description": "Die nachberechnete Historie eines Virtual-PV-Systems entfernen; die Live-Statistik bleibt.",
+      "fields": {
+        "config_entry_id": {
+          "name": "System",
+          "description": "Das Virtual-PV-System."
+        },
+        "confirm": {
+          "name": "Bestätigen",
+          "description": "Muss an sein: die Historien-Statistik wird entfernt."
+        }
+      }
+    }
+  }
+}

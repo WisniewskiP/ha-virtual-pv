@@ -1,0 +1,31 @@
+reset_counters:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: virtual_pv
+
+rebuild_history:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: virtual_pv
+    confirm:
+      required: true
+      selector:
+        boolean:
+
+clear_history:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: virtual_pv
+    confirm:
+      required: true
+      selector:
+        boolean:

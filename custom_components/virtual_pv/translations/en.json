@@ -1,0 +1,278 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Virtual PV system",
+        "description": "A modelled PV system on top of your real grid measurement. Only the location, tilt, azimuth and dates are sent to Open-Meteo.\n\nWeather data by Open-Meteo.com. Its free service is for **non-commercial use only**, see its [terms]({terms_url}).",
+        "data": {
+          "name": "Name",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "grid_import_power": "Grid import power (W, or signed: + import / − export)",
+          "grid_export_power": "Grid export power (optional)",
+          "existing_pv_power": "Existing PV power (optional)",
+          "existing_pv_mode": "Existing PV in the scenario",
+          "excluded_loads": "Excluded loads (taken out of the house load, e.g. the wallbox)",
+          "added_loads": "Added loads (added to the house load, e.g. a planned EV charge)"
+        }
+      },
+      "system": {
+        "title": "Inverter, export limit",
+        "description": "Inverter efficiency: leave at 100 % if the plane losses (default 14 %) already include the inverter.",
+        "data": {
+          "ac_limit_kw": "Inverter AC limit",
+          "inverter_efficiency_pct": "Inverter efficiency",
+          "export_limit_mode": "Export limit",
+          "export_limit_kw": "Export limit (kW)",
+          "export_limit_pct": "Export limit (% of total kWp)"
+        }
+      },
+      "plane": {
+        "title": "First PV plane",
+        "description": "Azimuth in compass convention: 180 = south, 90 = east, 270 = west.",
+        "data": {
+          "plane_name": "Plane name",
+          "kwp": "Peak power",
+          "tilt": "Tilt (0 = flat, 90 = vertical)",
+          "azimuth": "Azimuth",
+          "losses_pct": "System losses",
+          "temp_coef_pct": "Temperature coefficient",
+          "calibration": "Calibration factor",
+          "start_date": "Installed from (optional)"
+        },
+        "data_description": {
+          "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
+        }
+      },
+      "history": {
+        "title": "History",
+        "description": "Calculate the virtual system from a start date up to now, so the charts and the Energy dashboard show it from that date. Uses Open-Meteo's satellite and weather data and the long-term statistics of the sources. Optionally pick other sensors for the history: an energy meter (kWh) usually has a longer history than a power sensor.",
+        "data": {
+          "history_start": "Calculate history from",
+          "history_grid_import": "Grid import (history)",
+          "history_grid_export": "Grid export (history)",
+          "history_existing_pv": "Existing PV (history)",
+          "history_excluded_loads": "Excluded loads (history)",
+          "history_added_loads": "Added loads (history)"
+        },
+        "data_description": {
+          "history_start": "Empty = no history. Changes rebuild the history automatically.",
+          "history_grid_import": "Power or energy sensor. Empty = the live grid import sensor.",
+          "history_grid_export": "Power or energy sensor. Needed if the history import sensor counts import only. Empty = the live sensor.",
+          "history_existing_pv": "Empty = the live sensor.",
+          "history_excluded_loads": "Empty = the live sensors.",
+          "history_added_loads": "Empty = the live sensors."
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "Import and export must be different sensors.",
+      "grid_in_loads": "The grid sensor cannot also be an excluded or added load.",
+      "required_for_mode": "Required for the selected export limit."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sources and loads",
+        "data": {
+          "grid_import_power": "Grid import power (W, or signed: + import / − export)",
+          "grid_export_power": "Grid export power (optional)",
+          "existing_pv_power": "Existing PV power (optional)",
+          "existing_pv_mode": "Existing PV in the scenario",
+          "excluded_loads": "Excluded loads (taken out of the house load, e.g. the wallbox)",
+          "added_loads": "Added loads (added to the house load, e.g. a planned EV charge)"
+        }
+      },
+      "system": {
+        "title": "Inverter, export limit",
+        "description": "Inverter efficiency: leave at 100 % if the plane losses (default 14 %) already include the inverter.",
+        "data": {
+          "ac_limit_kw": "Inverter AC limit",
+          "inverter_efficiency_pct": "Inverter efficiency",
+          "export_limit_mode": "Export limit",
+          "export_limit_kw": "Export limit (kW)",
+          "export_limit_pct": "Export limit (% of total kWp)"
+        }
+      },
+      "history": {
+        "title": "History",
+        "description": "Calculate the virtual system from a start date up to now, so the charts and the Energy dashboard show it from that date. Uses Open-Meteo's satellite and weather data and the long-term statistics of the sources. Optionally pick other sensors for the history: an energy meter (kWh) usually has a longer history than a power sensor.",
+        "data": {
+          "history_start": "Calculate history from",
+          "history_grid_import": "Grid import (history)",
+          "history_grid_export": "Grid export (history)",
+          "history_existing_pv": "Existing PV (history)",
+          "history_excluded_loads": "Excluded loads (history)",
+          "history_added_loads": "Added loads (history)"
+        },
+        "data_description": {
+          "history_start": "Empty = no history. Changes rebuild the history automatically.",
+          "history_grid_import": "Power or energy sensor. Empty = the live grid import sensor.",
+          "history_grid_export": "Power or energy sensor. Needed if the history import sensor counts import only. Empty = the live sensor.",
+          "history_existing_pv": "Empty = the live sensor.",
+          "history_excluded_loads": "Empty = the live sensors.",
+          "history_added_loads": "Empty = the live sensors."
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "Import and export must be different sensors.",
+      "grid_in_loads": "The grid sensor cannot also be an excluded or added load.",
+      "required_for_mode": "Required for the selected export limit."
+    }
+  },
+  "config_subentries": {
+    "plane": {
+      "entry_type": "PV plane",
+      "initiate_flow": {
+        "user": "Add PV plane"
+      },
+      "step": {
+        "user": {
+          "title": "PV plane",
+          "description": "Azimuth in compass convention: 180 = south, 90 = east, 270 = west.",
+          "data": {
+            "plane_name": "Plane name",
+            "kwp": "Peak power",
+            "tilt": "Tilt (0 = flat, 90 = vertical)",
+            "azimuth": "Azimuth",
+            "losses_pct": "System losses",
+            "temp_coef_pct": "Temperature coefficient",
+            "calibration": "Calibration factor",
+            "start_date": "Installed from (optional)"
+          },
+          "data_description": {
+            "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
+          }
+        },
+        "reconfigure": {
+          "title": "PV plane",
+          "description": "Azimuth in compass convention: 180 = south, 90 = east, 270 = west.",
+          "data": {
+            "plane_name": "Plane name",
+            "kwp": "Peak power",
+            "tilt": "Tilt (0 = flat, 90 = vertical)",
+            "azimuth": "Azimuth",
+            "losses_pct": "System losses",
+            "temp_coef_pct": "Temperature coefficient",
+            "calibration": "Calibration factor",
+            "start_date": "Installed from (optional)"
+          },
+          "data_description": {
+            "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "The PV plane was updated."
+      }
+    }
+  },
+  "selector": {
+    "existing_pv_mode": {
+      "options": {
+        "keep": "Keep (adds to the virtual PV)",
+        "replace": "Replace (dropped from the scenario)"
+      }
+    },
+    "export_limit_mode": {
+      "options": {
+        "off": "Off",
+        "kw": "Fixed kW",
+        "percent": "Percent of total kWp"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "pv_power": {
+        "name": "PV power"
+      },
+      "house_load_power": {
+        "name": "House load power"
+      },
+      "virtual_grid_power": {
+        "name": "Virtual grid power"
+      },
+      "pv_energy": {
+        "name": "PV energy"
+      },
+      "pv_energy_daily": {
+        "name": "PV energy daily"
+      },
+      "pv_energy_weekly": {
+        "name": "PV energy weekly"
+      },
+      "pv_energy_monthly": {
+        "name": "PV energy monthly"
+      },
+      "virtual_grid_import": {
+        "name": "Virtual grid import"
+      },
+      "virtual_grid_export": {
+        "name": "Virtual grid export"
+      },
+      "curtailed_energy": {
+        "name": "Curtailed energy"
+      },
+      "grid_energy_saved": {
+        "name": "Grid energy saved"
+      },
+      "weather_age": {
+        "name": "Weather data age"
+      },
+      "plane_pv_power": {
+        "name": "PV power"
+      },
+      "plane_irradiance": {
+        "name": "Irradiance"
+      }
+    },
+    "binary_sensor": {
+      "weather_problem": {
+        "name": "Weather data problem"
+      }
+    }
+  },
+  "services": {
+    "reset_counters": {
+      "name": "Reset counters",
+      "description": "Sets all energy counters of a Virtual PV system to 0, for a new comparison period.",
+      "fields": {
+        "config_entry_id": {
+          "name": "System",
+          "description": "The Virtual PV system."
+        }
+      }
+    },
+    "rebuild_history": {
+      "name": "Rebuild history",
+      "description": "Recalculate the back-filled history of a Virtual PV system (e.g. after changing kWp or tilt). Only this integration's own statistics are changed.",
+      "fields": {
+        "config_entry_id": {
+          "name": "System",
+          "description": "The Virtual PV system."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be on: the history statistics are rewritten."
+        }
+      }
+    },
+    "clear_history": {
+      "name": "Clear history",
+      "description": "Remove the back-filled history of a Virtual PV system; the live statistics stay.",
+      "fields": {
+        "config_entry_id": {
+          "name": "System",
+          "description": "The Virtual PV system."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be on: the history statistics are removed."
+        }
+      }
+    }
+  }
+}

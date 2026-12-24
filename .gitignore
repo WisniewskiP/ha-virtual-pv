@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+tools/compare.local.json
+*.csv
+tools/battery_history/.cache/

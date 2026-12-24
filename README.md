@@ -1,0 +1,267 @@
+# Virtual PV for Home Assistant
+
+> **Created by AI:** this integration, including its code, tests and documentation, was written by an AI (Claude, by Anthropic) under human direction. Please check the results before relying on them.
+
+> **Independent community project:** not made, reviewed or supported by Home Assistant, Open-Meteo or Akkudoktor EOS.
+
+> **Non-commercial use only with the free weather service:** the weather data comes from Open-Meteo, whose free service is limited to non-commercial use, see [Open-Meteo terms](#open-meteo-terms).
+
+**What would my house have imported and exported if a PV system of size X were on the roof, live, minute by minute?**
+
+Virtual PV takes your house's **real grid measurement** and a **modelled PV system**. From those it produces **virtual grid counters**: import and export as if the PV system existed. These counters work in the Energy dashboard. They are also meant as input for [battery_sim](https://github.com/hif2k1/battery_sim), which adds a virtual battery.
+
+**Status:** version 0.7.0, an early version. It works with any number of PV planes per system and supports excluded and added loads, an export limit, the saved grid energy, a history back-fill and diagnostics. How close the values are to reality: see [Accuracy](#accuracy).
+
+## Installation
+
+Needs Home Assistant 2026.10.4 or newer.
+
+**With HACS:**
+1. HACS → "⋮" → *Custom repositories* → add `https://github.com/WisniewskiP/ha-virtual-pv` as type *Integration*.
+2. Download **Virtual PV** and restart Home Assistant.
+
+**By hand:** copy `custom_components/virtual_pv` into your Home Assistant's `config/custom_components/` and restart.
+
+Then add it, see [Setup](#setup).
+
+## How it works
+
+1. **Weather:** every 15 min, per plane, Open-Meteo's 15-minute `global_tilted_irradiance` (irradiance on the tilted plane) and `temperature_2m`.
+   - Open-Meteo does the transposition onto your plane, so no pvlib is needed.
+   - Values are averages over the preceding 15 min, so each is placed at the middle of its interval and interpolated linearly.
+2. **PV model per plane:**
+   ```
+   Tcell = Tair + G/800 · 25 K
+   P_dc  = kWp · G/1000 · (1 + γ·(Tcell − 25)) · (1 − losses) · calibration
+   P_ac  = min(Σ P_dc · η_inv, AC limit)
+   ```
+   - Defaults: losses 14 % (PVGIS default, includes the inverter), γ = −0.37 %/K, calibration 1.0.
+   - **Inverter efficiency η_inv** is configurable per system; the default is **100 %**, because the 14 % already covers the inverter.
+     - If your plane losses exclude the inverter, set the inverter's efficiency, e.g. 96 %.
+     - The efficiency applies before the AC limit.
+   - Efficiencies elsewhere: each plane has its losses and temperature coefficient.
+     - The battery's charge/discharge efficiency is set in battery_sim.
+3. **House load:** `grid import − grid export + existing PV − excluded loads + added loads` (never below 0).
+   - Example: exclude the real wallbox and add the car's charging "as planned" by an optimiser.
+   - An existing PV sensor that is `unknown`/`unavailable` counts as 0 W. Balcony inverters go offline at night.
+   - Any other source that drops out keeps its last valid value for up to 5 min, then counting pauses.
+4. **Virtual grid:** `net = house load − (virtual PV + existing PV if "keep")`.
+   - Import = max(net, 0).
+   - Export = min(max(−net, 0), export limit).
+   - Curtailed = the surplus above the export limit.
+   - Export limit: off, a fixed kW value, or a percentage of the total kWp. For example, 60 % for Germany's Solarspitzengesetz without a smart meter.
+   - **Export limit and battery:** a real hybrid inverter would charge the battery before curtailing. battery_sim only sees the capped export, so with a tight limit a battery scenario comes out slightly pessimistic. For battery scenarios use "export limit: off"; the cap's effect still shows in the curtailed counter.
+5. **Grid energy saved:** `grid import without the virtual PV − virtual grid import`.
+   - Both sides use the same house load, so excluded and added loads don't count as a saving.
+   - An existing PV system stays in "without the virtual PV", so only the additional saving counts.
+   - PV energy that goes to the grid is not included; that is **Virtual grid export**.
+6. **Counting:** every 10 s and on every change of a source sensor, by a left Riemann sum with the last valid values.
+   - A gap over 5 min, a missing source, or weather data older than 60 min: **no counting** (the counters pause, they don't count wrong values).
+   - Gaps are listed in the diagnostics.
+   - Counters survive restarts and reloads. If Home Assistant was not shut down properly (crash, power cut, killed container), they continue from the last recorded state, a few seconds old. This needs the counters in the recorder; without it, up to 15 min of counting are lost and the counters step back.
+
+7. **History back-fill** (optional, from a start date): see [History](#history-back-fill).
+
+These are **model values (a nowcast)**, not a measurement at your house.
+
+## Entities
+
+One device per system:
+
+| Entity | Unit | Notes |
+|---|---|---|
+| PV power | W | modelled AC power of all planes (after efficiency and AC limit) |
+| House load power | W | from the source sensors |
+| Virtual grid power | W | + import / − export |
+| PV energy | kWh, `total_increasing` | Energy dashboard: solar production |
+| PV energy daily / weekly / monthly | kWh, `total` with `last_reset` | restart at 0 at local midnight / Monday / the 1st |
+| Virtual grid import | kWh, `total_increasing` | battery_sim `import_sensor` |
+| Virtual grid export | kWh, `total_increasing` | battery_sim `export_sensor` |
+| Curtailed energy | kWh, `total_increasing` | surplus above the export limit |
+| Grid energy saved | kWh, `total_increasing` (`total` if the existing PV is replaced) | grid import that the virtual PV avoids |
+| Weather data age | min | diagnostic |
+| Weather data problem | binary, problem | diagnostic |
+
+One device per plane (linked to its sub-entry):
+
+| Entity | Unit | Notes |
+|---|---|---|
+| PV power | W | DC, before the inverter |
+| PV energy | kWh, `total_increasing` | integral of the plane's PV power |
+| PV energy daily / weekly / monthly | kWh, `total` with `last_reset` | as for the system |
+| Irradiance | W/m² | diagnostic, disabled by default |
+
+About the energy counters:
+- A plane's energy is **DC**, like its PV power. With 100 % inverter efficiency and no clipping at the AC limit, the planes add up to the system's PV energy; otherwise the system's is smaller.
+- Planes count whenever the system counts, and pause with it.
+- The daily/weekly/monthly counters survive restarts and reloads. If HA was down when a period ended, the new period starts at 0.
+- They start at 0 when they are first created, so the first day, week and month are incomplete. For past periods, use a statistics card with the **PV energy** total (change per day/week/month); it includes the back-filled history.
+- The plane energy entity ids contain the system's name (`sensor.<system>_<plane>_pv_energy…`), because planes of different systems often share a name.
+
+Actions:
+- `virtual_pv.reset_counters` (`config_entry_id`) sets all energy counters of a system (planes and daily/weekly/monthly included) to 0, for a new comparison period.
+- `virtual_pv.rebuild_history` / `virtual_pv.clear_history` (`config_entry_id`, `confirm: true`): see [History](#history-back-fill).
+
+Diagnostics download: configuration without the location, the planes, the last weather data, the current values, the totals, the last 50 gaps and the history back-fill state.
+
+## Setup
+
+Settings → Devices & services → Add integration → **Virtual PV**.
+
+The setup has four steps: sources, system, history and the first PV plane. All fields are explained in [Settings](#settings).
+
+Afterwards:
+- **More planes:** the system's "⋮" → *Add PV plane*. Each plane can be reconfigured or deleted.
+- **Changing settings:** *Configure* changes everything except the location.
+- Either reloads the system; the counters keep their values.
+
+## Settings
+
+"–" = no default; the field is optional unless marked **required**.
+
+### Step 1: sources
+
+All source sensors are power sensors (W or kW).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Name | Virtual PV | name of the system and start of its entity ids |
+| Latitude, longitude | your HA home | location for the weather data; can't be changed later |
+| Grid import power | **required** | power drawn from the grid at your meter. A signed sensor (+ import / − export) also works |
+| Grid export power | – | only if your meter reports export in a separate sensor |
+| Existing PV power | – | production of a PV system you already have, e.g. a balcony system |
+| Existing PV in the scenario | Keep | **Keep:** it stays and works alongside the virtual PV. **Replace:** it is removed from the virtual scenario, as if the new system took its place. In both cases its production is part of the house load |
+| Excluded loads | – | taken out of the house load, e.g. the wallbox if the virtual scenario should not contain the car |
+| Added loads | – | added to the house load, e.g. a planned car charge |
+
+### Step 2: system
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Inverter AC limit | 10 kW | highest AC power of the inverter, for all planes together. See "rated AC output power" on its datasheet |
+| Inverter efficiency | 100 % | leave at 100 % if the planes' losses already include the inverter (the default 14 % do) |
+| Export limit | Off | **Off**, **fixed kW**, or **percent of the total kWp**. Surplus above it is curtailed |
+| Export limit (kW) | – | required for "fixed kW" |
+| Export limit (%) | 60 % | used only for "percent" |
+
+### Step 3: history
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Calculate history from | 1 January of this year | start of the [history](#history-back-fill); empty = no history |
+| Grid import, grid export, existing PV, excluded and added loads (history) | the live sensors | other sensors (power or energy) whose statistics go further back |
+
+### Step 4: PV plane
+
+A plane is a group of modules with the same tilt and direction. An east/west roof has two.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Plane name | Roof | name of the plane's device |
+| Peak power | **required** | in kWp: number of modules × module power (Wp on the datasheet) ÷ 1000, e.g. 20 × 450 Wp = 9 kWp |
+| Tilt | 30° | 0 = flat, 90 = vertical; the roof pitch if the modules lie parallel to the roof |
+| Azimuth | 180° | direction the modules face, as on a compass: 90 = east, **180 = south**, 270 = west. PVGIS and Open-Meteo count differently (0 = south) |
+| System losses | 14 % | everything lost between the module and the meter: cables, inverter, dirt, snow, module mismatch, ageing. 14 % is the PVGIS default |
+| Temperature coefficient | −0.37 %/K | change in power per degree above 25 °C cell temperature. On the module's datasheet as "temperature coefficient of Pmax" |
+| Calibration factor | 1.0 | multiplies the plane's power to match a better reference, see below |
+| Installed from | – | the plane produces from this local day on, in the history and live, e.g. to simulate a later extension. Empty = from the start; a future date works too |
+
+### Finding the calibration factor
+
+The model leaves out some effects, such as shading and reflection at low sun, so it tends to be too high. The factor corrects for that:
+
+`calibration = reference energy ÷ modelled energy` (same period and location, modelled with factor 1.0)
+
+- **You have a real system there:** use its measured production, over a whole year if possible.
+- **You don't:** use the [PVGIS](https://re.jrc.ec.europa.eu/pvg_tools/en/) energy for the same kWp, tilt, azimuth and losses. Compare the same year if you can, because sunshine varies from year to year.
+- **No reference:** leave it at 1.0 and expect somewhat high values.
+
+Example: the model gives 1,060 kWh per kWp for a year and PVGIS 1,000 kWh, so the factor is 1,000 ÷ 1,060 = **0.94**.
+
+- The factor belongs to one plane. Don't use a flat or shaded module's factor for a tilted, unshaded roof.
+- It also belongs to the irradiance source. The history uses satellite data; take its PV energy for the comparison, not a few live days.
+
+## Information sources
+
+| Information | Source | Used for |
+|---|---|---|
+| Irradiance on the plane and air temperature, live | [Open-Meteo Forecast API](https://open-meteo.com/en/docs), 15-minute values | PV power now |
+| Irradiance on the plane, for the past | [Open-Meteo Satellite Radiation API](https://open-meteo.com/en/docs/satellite-radiation-api), hourly values of EUMETSAT's SARAH-3 (about two days behind); where it has none, the next row's source | history |
+| Air temperature, for the past | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api), hourly values from weather reanalysis; the newest hours from the Forecast API | history |
+| Grid, existing PV and other loads, live | your Home Assistant sensors | house load, virtual grid |
+| The same, for the past | Home Assistant's long-term statistics | history |
+| Cell temperature | standard NOCT formula ([explained in pvlib](https://pvlib-python.readthedocs.io/en/stable/reference/generated/pvlib.temperature.ross.html)) with NOCT = 45 °C: `(45 − 20) / 800` = 25 K per 800 W/m² | PV formula |
+| Default losses of 14 % | [PVGIS](https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/getting-started-pvgis/pvgis-user-manual_en) of the European Commission | default value only |
+
+- **The irradiance is not measured at your house.** Live it comes from weather models, in the history from satellite images, so single hours can be clearly off, especially with changing clouds.
+- **Sent to Open-Meteo:** the location (rounded to 4 decimals, about 10 m), tilt, azimuth and dates. None of your consumption data.
+- **Live values are not recalculated later.** Live PV uses the forecast that was current at that moment. Open-Meteo later replaces those quarter-hours with newer model runs. So a recalculation of a day with changing clouds can differ from the live counters by about ±10 %. Over a week the differences mostly cancel out.
+- PVGIS is not queried; it's only the source of the default and a good reference for the calibration.
+
+## Costs and savings in money
+
+Virtual PV counts energy only. For money, use its counters where prices are handled: the Energy dashboard takes a fixed price or a price entity for the virtual grid import and export, and [battery_sim](https://github.com/hif2k1/battery_sim) has its own tariffs. With a dynamic tariff the value depends on the hour, so multiplying the total by an average price is only an estimate.
+
+## Adding a virtual battery
+
+- **Battery that stores the surplus:** install [battery_sim](https://github.com/hif2k1/battery_sim) and give it Virtual PV's *virtual grid import* and *virtual grid export* counters.
+- **Battery controlled by [Akkudoktor EOS](https://github.com/Akkudoktor-EOS/EOS):** Virtual PV does not talk to EOS and needs no EOS setting. EOS's Home Assistant adapter can write its battery plan into Home Assistant, but you need your own automations to pass it on to battery_sim. They are not part of this repository.
+
+## History back-fill
+
+So that the charts and the Energy dashboard show the virtual system from a start date, not only from the day of installation.
+
+- **When:** after setup, as soon as the entities have their first hour of recorded statistics (checked every 20 min). Changing the start date, the history sources, a plane or a system setting rebuilds it automatically; an empty start date removes it.
+- **Calculation, hour by hour,** from the start date up to the hour the entities started recording, with the same model as live, on hourly mean values:
+  - irradiance: Open-Meteo's **satellite** data (SARAH-3, hourly GTI per plane). Hours without it (about the newest two days, gaps, places outside its area, e.g. America) use the weather archive, and what that does not cover yet the forecast API's past days;
+  - temperature: the weather archive, then the forecast API's past days. One archive and one satellite request per plane and year;
+  - if the satellite service fails, the history stays as it is and is tried again after 20 min. The diagnostics show how many hours have satellite irradiance (`satellite_hours`);
+  - house load: the hourly **long-term statistics** of the sources. A power sensor gives its hourly mean; an energy sensor (kWh) gives its hourly change. After an outage (HA down), an energy meter's lump is spread evenly over the missing hours;
+  - an hour where the grid source or a load has no statistics is a gap (not counted), as live. Existing PV without statistics counts as 0.
+- **History sources** (options → step "history"): another sensor per role whose statistics reach further back than the live power sensor, e.g. the meter's import and export kWh counters, the balcony inverter's kWh counter, the wallbox's meter. Empty = the live source. If the import history sensor counts import only, also set the export one.
+- **Where it goes:** only into the long-term statistics of this integration's **own** entities: PV, virtual import/export, curtailed and saved energy and each plane's total PV energy (as running sums), and PV, house load and virtual grid power (as hourly means). Never into other entities' statistics. The daily/weekly/monthly counters are not back-filled.
+- **Planes with a start date** are left out of every hour before it, and their own total has no rows before it. An export limit in % counts only the planes installed by then; the inverter AC limit applies unchanged all the time.
+- **Already recorded live hours are never recalculated.** A start date therefore acts on the back-filled hours and on live hours from now on.
+- **Updates of the integration** don't recalculate an existing history. It changes when a setting changes or when you rebuild it.
+- **No jump:** the counters' live statistics are shifted by the back-filled total (the recorder's "adjust sum"), so the first live hour continues the history. The live counter states themselves stay as they are.
+- **Rebuild / clear:** `virtual_pv.rebuild_history` deletes the back-filled hours (only those before the first live hour) and calculates them again; the live statistics are shifted by the difference only. `virtual_pv.clear_history` deletes them and takes their totals off the live statistics. Both need `confirm: true`.
+- **Limits:**
+  - hourly resolution: import and export within the same hour net out; the live counters see both. On a sunny day with clouds this makes the back-filled import/export a little smaller than live would;
+  - the live weather and the history's satellite data are different products: in 2025 and 2026 the forecast model gave about 5 % less than SARAH-3 over the year for a south-facing roof, and single days can be far apart;
+  - the battery is not part of Virtual PV, and battery_sim has no history back-fill: a virtual battery starts on the day you add it.
+
+## Accuracy
+
+What was checked so far, all in Germany. Your results may differ.
+
+- **Yearly energy:** for a south-facing, tilted roof and the weather of 2023, the model without calibration was about 6 % above PVGIS with the satellite irradiance, and about 12 % above with the weather archive. That is what the [calibration factor](#finding-the-calibration-factor) is for.
+- **Good and bad days:** compared with the measured production of a small flat PV system over 340 days. Its yearly level was adjusted first, so this shows only how well each source follows the weather:
+
+  | Irradiance source | Used for | Mean daily error |
+  |---|---|---|
+  | Satellite (SARAH-3) | history | 8.3 % |
+  | Forecast model | live | 11.5 % |
+  | Weather archive | history, where there is no satellite data | 14.2 % |
+
+- **Not checked:** single hours, tilted roofs against a real system, and places outside Germany. Shading, snow and reflection at low sun are not modelled; a flat or shaded module can produce far less than the model says, above all in winter.
+
+## Open-Meteo terms
+
+The data comes from [Open-Meteo](https://open-meteo.com/), free for **non-commercial** use (about 10,000 requests a day), licence CC BY 4.0. This integration makes about 96 requests per plane per day.
+
+- **Attribution:** weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). The history's irradiance contains modified EUMETSAT CM SAF data (SARAH-3), served by Open-Meteo.
+
+## Development
+
+Home Assistant does not run on Windows, so the tests run in a Linux container:
+
+```powershell
+docker build -f Dockerfile.test -t virtual-pv-test .
+docker run --rm -v "${PWD}:/src" virtual-pv-test
+```
+
+94 tests cover the PV model, the setup and options forms, counting (dropouts, limits, saved energy, period changes, restarts), the history back-fill and the diagnostics. They run with Home Assistant 2026.10.4, the version the test package pins.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,9 @@
+# Test runner (Home Assistant does not run on Windows).
+#   docker build -f Dockerfile.test -t virtual-pv-test .
+#   docker run --rm -v "${PWD}:/src" virtual-pv-test
+FROM python:3.14-slim
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libturbojpeg0 && rm -rf /var/lib/apt/lists/*
+COPY requirements_test.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements_test.txt
+WORKDIR /src
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
