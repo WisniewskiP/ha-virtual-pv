@@ -2,7 +2,7 @@
 
 > **Created by AI:** this integration, including its code, tests and documentation, was written by an AI (Claude, by Anthropic) under human direction. Please check the results before relying on them.
 
-> **Independent community project:** not made, reviewed or supported by Home Assistant, Open-Meteo or Akkudoktor EOS.
+> **Independent community project:** not made, reviewed or supported by Home Assistant or Open-Meteo.
 
 > **Non-commercial use only with the free weather service:** the weather data comes from Open-Meteo, whose free service is limited to non-commercial use, see [Open-Meteo terms](#open-meteo-terms).
 
@@ -16,7 +16,13 @@ Virtual PV takes your house's **real grid measurement** and a **modelled PV syst
 
 Needs Home Assistant 2026.10.4 or newer.
 
-**With HACS:**
+**With the Marketplace** (Home Assistant 2026.11 or newer, it replaces HACS):
+1. Settings → Marketplace → *Add from link* → paste `https://github.com/WisniewskiP/ha-virtual-pv`, type *Integration*. This needs the Marketplace's GitHub connection.
+2. Download **Virtual PV** and restart Home Assistant if it asks you to.
+
+If you copied the folder by hand before, the Marketplace replaces that copy; your systems and settings stay.
+
+**With HACS** (Home Assistant 2026.10):
 1. HACS → "⋮" → *Custom repositories* → add `https://github.com/WisniewskiP/ha-virtual-pv` as type *Integration*.
 2. Download **Virtual PV** and restart Home Assistant.
 
@@ -198,14 +204,143 @@ Example: the model gives 1,060 kWh per kWp for a year and PVGIS 1,000 kWh, so th
 - **Live values are not recalculated later.** Live PV uses the forecast that was current at that moment. Open-Meteo later replaces those quarter-hours with newer model runs. So a recalculation of a day with changing clouds can differ from the live counters by about ±10 %. Over a week the differences mostly cancel out.
 - PVGIS is not queried; it's only the source of the default and a good reference for the calibration.
 
-## Costs and savings in money
-
-Virtual PV counts energy only. For money, use its counters where prices are handled: the Energy dashboard takes a fixed price or a price entity for the virtual grid import and export, and [battery_sim](https://github.com/hif2k1/battery_sim) has its own tariffs. With a dynamic tariff the value depends on the hour, so multiplying the total by an average price is only an estimate.
-
 ## Adding a virtual battery
 
-- **Battery that stores the surplus:** install [battery_sim](https://github.com/hif2k1/battery_sim) and give it Virtual PV's *virtual grid import* and *virtual grid export* counters.
-- **Battery controlled by [Akkudoktor EOS](https://github.com/Akkudoktor-EOS/EOS):** Virtual PV does not talk to EOS and needs no EOS setting. EOS's Home Assistant adapter can write its battery plan into Home Assistant, but you need your own automations to pass it on to battery_sim. They are not part of this repository.
+Install [battery_sim](https://github.com/hif2k1/battery_sim) and give it Virtual PV's *virtual grid import* and *virtual grid export* counters. It then stores the PV surplus and gives it back when your house needs it. Cards for it: see [Dashboard examples](#dashboard-examples).
+
+## Dashboard examples
+
+Three examples to copy: PV only, PV with a battery, and a comparison with your real house. Add each card with "Add card" → *Manual*, and replace the entity ids with yours. The examples use a system named "Virtual PV" and a battery named "Virtual battery".
+
+The live flow uses [power-flow-card-plus](https://github.com/flixlix/power-flow-card-plus), which you install from the Marketplace (or HACS). The bar charts use Home Assistant's own statistics graph; it shows the back-filled history too. The pictures show made-up data.
+
+### Example 1: PV only
+
+Needs only Virtual PV's sensors.
+
+![Live flow from PV to house and grid, and bars per day](docs/example-pv-only.png)
+
+```yaml
+type: custom:power-flow-card-plus
+title: Virtual PV, now
+entities:
+  grid:
+    entity: sensor.virtual_pv_virtual_grid_power   # + import, − export
+  solar:
+    entity: sensor.virtual_pv_pv_power
+    display_zero_state: true
+  home:
+    entity: sensor.virtual_pv_house_load_power
+    override_state: true
+```
+
+```yaml
+type: statistics-graph
+title: Virtual PV per day
+chart_type: bar
+period: day
+days_to_show: 14
+stat_types:
+  - change
+entities:
+  - entity: sensor.virtual_pv_pv_energy
+    name: PV
+  - entity: sensor.virtual_pv_virtual_grid_import
+    name: Grid import
+  - entity: sensor.virtual_pv_virtual_grid_export
+    name: Grid export
+```
+
+### Example 2: PV with a battery
+
+Needs a battery in battery_sim, see [Adding a virtual battery](#adding-a-virtual-battery).
+
+![Live flow with a charging battery, and bars per day](docs/example-pv-battery.png)
+
+Virtual PV's grid power is the value *before* the battery. The live flow needs it *after* the battery, so create one helper: Settings → Devices & services → Helpers → *Create helper* → Template → Sensor.
+
+- Name: `Virtual grid power with battery`
+- Unit: `W`, device class: Power, state class: Measurement
+- Template:
+
+```jinja
+{{ (states('sensor.virtual_pv_virtual_grid_power') | float
+    + (states('sensor.virtual_battery_current_charging_rate') | float(0)
+       - states('sensor.virtual_battery_current_discharging_rate') | float(0)) * 1000) | round(0) }}
+```
+
+battery_sim updates its rates a little later than Virtual PV its grid power, so the live flow can be slightly off for a moment. The energy counters are not affected.
+
+```yaml
+type: custom:power-flow-card-plus
+title: Virtual PV with battery, now
+entities:
+  grid:
+    entity: sensor.virtual_grid_power_with_battery
+  solar:
+    entity: sensor.virtual_pv_pv_power
+    display_zero_state: true
+  battery:
+    entity:
+      consumption: sensor.virtual_battery_current_discharging_rate
+      production: sensor.virtual_battery_current_charging_rate
+    state_of_charge: sensor.virtual_battery_state_of_charge
+  home:
+    entity: sensor.virtual_pv_house_load_power
+    override_state: true
+```
+
+For the energy, take the grid counters from battery_sim. It makes one "simulated" counter for each counter you gave it, and their names contain the name of the original one.
+
+```yaml
+type: statistics-graph
+title: Virtual PV with battery per day
+chart_type: bar
+period: day
+days_to_show: 14
+stat_types:
+  - change
+entities:
+  - entity: sensor.virtual_pv_pv_energy
+    name: PV
+  - entity: sensor.virtual_battery_simulated_sensor_virtual_pv_virtual_grid_import
+    name: Grid import
+  - entity: sensor.virtual_battery_simulated_sensor_virtual_pv_virtual_grid_export
+    name: Grid export
+  - entity: sensor.virtual_battery_battery_energy_in
+    name: Battery charge
+  - entity: sensor.virtual_battery_battery_energy_out
+    name: Battery discharge
+```
+
+### Example 3: Comparison
+
+How much would you have bought from the grid in reality, with PV, and with PV and a battery? `sensor.electricity_meter_import` stands for your real meter's import counter in kWh.
+
+![Grid import per month: real, with PV, with PV and battery](docs/example-comparison.png)
+
+```yaml
+type: statistics-graph
+title: Grid import per month
+chart_type: bar
+period: month
+days_to_show: 365
+stat_types:
+  - change
+entities:
+  - entity: sensor.electricity_meter_import
+    name: Real
+  - entity: sensor.virtual_pv_virtual_grid_import
+    name: With PV
+  - entity: sensor.virtual_battery_simulated_sensor_virtual_pv_virtual_grid_import
+    name: With PV and battery
+```
+
+- Leave the battery line out if you have none.
+- **Compare only periods that all counters cover completely.** The battery starts on the day you add it, so its first month is incomplete and looks too good.
+- **Excluded and added loads** change the virtual house, not your real meter. With them, the first bar is not comparable with the others.
+- To compare two sizes, add a second Virtual PV system and put its *virtual grid import* next to the first one.
+- For the export, use the same card with the export counters.
 
 ## History back-fill
 
