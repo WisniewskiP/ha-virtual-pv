@@ -210,7 +210,7 @@ async def test_new_start_date_rebuilds_on_reload(hass: HomeAssistant, system, fr
     await async_wait_recording_done(hass)
     # options: history off → reload → history cleared automatically
     hass.config_entries.async_update_entry(entry, options={"history_start": None})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
     assert sorted(await hourly_rows(hass, PV_ID)) == [10]
     assert entry.runtime_data.history.status == "off"
