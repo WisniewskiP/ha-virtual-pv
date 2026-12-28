@@ -21,6 +21,7 @@ SOURCES = {
     "excluded_loads": ["sensor.wallbox"],
 }
 SYSTEM = {"ac_limit_kw": 15.0, "export_limit_mode": "percent", "export_limit_pct": 60}
+SHEET = {"plane_name": "South", "module_wp": 430, "module_count": 27, "tilt": 35, "azimuth": 180, "noct": 43}
 PLANE = {"plane_name": "South", "kwp": 12, "tilt": 35, "azimuth": 180, "calibration": 0.95}
 
 
@@ -42,7 +43,9 @@ async def test_full_flow(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"history_start": "2026-01-01", "history_grid_import": "sensor.meter_in"}
     )
-    assert result["step_id"] == "plane"
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "plane"
+    assert result["menu_options"] == ["simple", "datasheet"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "simple"})
     with patch("custom_components.virtual_pv.async_setup_entry", return_value=True):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], PLANE)
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -57,6 +60,77 @@ async def test_full_flow(hass: HomeAssistant) -> None:
     (sub,) = entry.subentries.values()
     assert sub.subentry_type == SUBENTRY_PLANE and sub.title == "South"
     assert sub.data["kwp"] == 12 and sub.data["losses_pct"] == 14.0 and sub.data["temp_coef_pct"] == -0.37
+
+
+async def _reconfigure(hass: HomeAssistant, entry, sub_id: str, step: str):
+    result = await entry.start_subentry_reconfigure_flow(hass, sub_id)
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "reconfigure"
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], {"next_step_id": step})
+
+
+async def test_full_flow_datasheet(hass: HomeAssistant) -> None:
+    result = await _start(hass)
+    for data in (SOURCES, SYSTEM, {}, {"next_step_id": "datasheet"}):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["step_id"] == "datasheet"
+    with patch("custom_components.virtual_pv.async_setup_entry", return_value=True):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], SHEET)
+    (sub,) = result["result"].subentries.values()
+    assert sub.title == "South" and sub.data["setup"] == "datasheet"
+    assert sub.data["kwp"] == 11.61  # 27 × 430 Wp
+    assert sub.data["euro_efficiency_pct"] == 97.0 and sub.data["other_losses_pct"] == 10.0  # defaults
+    assert "losses_pct" not in sub.data
+
+
+async def test_add_plane_and_convert_it(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data={"grid_import_power": "sensor.grid"})
+    entry.add_to_hass(hass)
+    flows = hass.config_entries.subentries
+    with patch("custom_components.virtual_pv.async_setup_entry", return_value=True):
+        result = await flows.async_init((entry.entry_id, SUBENTRY_PLANE), context={"source": "user"})
+        assert result["type"] is FlowResultType.MENU
+        result = await flows.async_configure(result["flow_id"], {"next_step_id": "datasheet"})
+        result = await flows.async_configure(result["flow_id"], {**SHEET, "start_date": "2026-06-01"})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        (sub_id,) = entry.subentries
+
+        def suggested(form) -> dict:
+            return {str(k): (k.description or {}).get("suggested_value") for k in form["data_schema"].schema}
+
+        # datasheet → simple keeps the shared values and drops the others
+        result = await entry.start_subentry_reconfigure_flow(hass, sub_id)
+        assert result["menu_options"] == ["datasheet", "simple"]  # its present kind first
+        result = await _reconfigure(hass, entry, sub_id, "simple")
+        values = suggested(result)
+        assert values["kwp"] == 11.61 and values["tilt"] == 35 and values["start_date"] == "2026-06-01"
+        await flows.async_configure(result["flow_id"], PLANE)
+        assert dict(entry.subentries[sub_id].data) == {**PLANE, "losses_pct": 14.0, "temp_coef_pct": -0.37}
+
+        # and back
+        result = await _reconfigure(hass, entry, sub_id, "datasheet")
+        assert suggested(result)["calibration"] == 0.95 and suggested(result)["module_wp"] is None
+        await flows.async_configure(result["flow_id"], SHEET)
+        assert entry.subentries[sub_id].data["setup"] == "datasheet"
+
+
+def test_texts() -> None:
+    """en.json = strings.json, and de.json has the same keys; every form field has a label."""
+    import json
+    from pathlib import Path
+
+    from custom_components.virtual_pv import config_flow as cf
+
+    base = Path(cf.__file__).parent
+    strings, en, de = (json.loads((base / f).read_text(encoding="utf-8"))
+                       for f in ("strings.json", "translations/en.json", "translations/de.json"))
+
+    def keys(node, path=()) -> set:
+        return {path} if not isinstance(node, dict) else {p for k, v in node.items() for p in keys(v, (*path, k))}
+
+    assert strings == en and keys(en) == keys(de)
+    for steps in (en["config"]["step"], en["config_subentries"]["plane"]["step"]):
+        for step, schema in (("simple", cf.PLANE_SCHEMA), ("datasheet", cf.DATASHEET_SCHEMA)):
+            assert set(steps[step]["data"]) == {str(k) for k in schema.schema}
 
 
 async def test_source_errors(hass: HomeAssistant) -> None:
@@ -107,8 +181,7 @@ async def test_plane_subentry_reconfigure(hass: HomeAssistant) -> None:
     entry.add_to_hass(hass)
     (sub_id,) = entry.subentries
     with patch("custom_components.virtual_pv.async_setup_entry", return_value=True):
-        result = await entry.start_subentry_reconfigure_flow(hass, sub_id)
-        assert result["step_id"] == "reconfigure"
+        result = await _reconfigure(hass, entry, sub_id, "simple")
         result = await hass.config_entries.subentries.async_configure(
             result["flow_id"], {**PLANE, "plane_name": "South big", "kwp": 20}
         )
@@ -136,6 +209,12 @@ async def test_flow_over_http(hass: HomeAssistant, hass_client) -> None:
     resp = await client.post(f"/api/config/config_entries/flow/{body['flow_id']}", json={"history_start": "2026-01-01"})
     assert resp.status == 200, await resp.text()
     assert (await resp.json())["step_id"] == "plane"
+    for step in ("simple", "datasheet"):
+        flow = (await (await client.post("/api/config/config_entries/flow", json={"handler": DOMAIN})).json())["flow_id"]
+        for data in (SOURCES, SYSTEM, {}, {"next_step_id": step}):
+            resp = await client.post(f"/api/config/config_entries/flow/{flow}", json=data)
+            assert resp.status == 200, await resp.text()
+        assert (await resp.json())["step_id"] == step
 
 
 async def test_plane_start_date_set_and_cleared(hass: HomeAssistant) -> None:
@@ -147,7 +226,7 @@ async def test_plane_start_date_set_and_cleared(hass: HomeAssistant) -> None:
     (sub_id,) = entry.subentries
     with patch("custom_components.virtual_pv.async_setup_entry", return_value=True):
         for extra in ({"start_date": "2026-06-01"}, {}):
-            result = await entry.start_subentry_reconfigure_flow(hass, sub_id)
+            result = await _reconfigure(hass, entry, sub_id, "simple")
             assert "start_date" in result["data_schema"].schema
             await hass.config_entries.subentries.async_configure(result["flow_id"], {**PLANE, **extra})
             assert entry.subentries[sub_id].data.get("start_date") == extra.get("start_date")

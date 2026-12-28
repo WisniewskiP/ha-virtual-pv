@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
-    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -42,7 +41,7 @@ from .engine import (
     period_key,
     plane_energy_key,
 )
-from .restore import async_newer_recorded_state
+from .restore import async_newer_recorded_state, is_foreign
 
 
 def system_device(entry: VirtualPVConfigEntry) -> DeviceInfo:
@@ -196,7 +195,8 @@ async def async_setup_entry(
             # Planes of different systems often share a name ("South roof"): put the
             # system into the entity id instead of getting _2, _3 in random order.
             ent.entity_id = f"sensor.{slugify(f'{entry.title} {plane.name} {ent.entity_description.translation_key}')}"
-        async_add_entities([*plane_entities, *energy_entities], config_subentry_id=pid)
+        engine.plane_entities[pid] = [*plane_entities, *energy_entities]
+        async_add_entities(engine.plane_entities[pid], config_subentry_id=pid)
 
 
 # From the user's own sensors, no weather data in them.
@@ -244,19 +244,22 @@ class SnapshotSensor(_Base):
         return None if value is None else round(value, 1)
 
 
-class EnergySensor(_Base, RestoreSensor):
+class EnergySensor(_Base, RestoreEntity):
     async def async_added_to_hass(self) -> None:
         # Before super(), which subscribes to updates: nothing is written until restored.
         await self._async_restore()
         await super().async_added_to_hass()
 
     async def _async_restore(self) -> None:
-        last = await self.async_get_last_sensor_data()
-        value = None if last is None else last.native_value
-        if (stored := await self.async_get_last_state()) is not None and (
-            recorded := await async_newer_recorded_state(self.hass, stored, self.native_unit_of_measurement)
-        ):
-            value = recorded.state
+        if (stored := await self.async_get_last_state()) is None or is_foreign(self, stored):
+            return
+        extra = await self.async_get_last_extra_data()
+        data = {} if extra is None else extra.as_dict()
+        value, reset = data.get("native_value"), data.get("last_reset")
+        if recorded := await async_newer_recorded_state(self.hass, stored, UnitOfEnergy.KILO_WATT_HOUR):
+            value, reset = recorded[0], recorded[1].attributes.get("last_reset")
+        if self._can_decrease and reset and self.engine.saved_reset is None:
+            self.engine.saved_reset = dt_util.parse_datetime(str(reset))
         try:
             self.engine.restore_total(self.entity_description.key, float(value))  # type: ignore[arg-type]
         except (TypeError, ValueError):
@@ -265,6 +268,34 @@ class EnergySensor(_Base, RestoreSensor):
     @property
     def native_value(self) -> float:
         return round(self.engine.totals[self.entity_description.key], 6)
+
+    @property
+    def _can_decrease(self) -> bool:
+        return self.entity_description.state_class is SensorStateClass.TOTAL
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Tells the statistics that a drop to 0 was a reset, for the counter that can also decrease."""
+        return self.engine.saved_reset if self._can_decrease else None
+
+    @property
+    def extra_restore_state_data(self) -> CounterStoredData:
+        return CounterStoredData(self.native_value, self.last_reset)
+
+
+@dataclass
+class CounterStoredData(ExtraStoredData):
+    """Value of a counter and the time of its last reset, if it needs one."""
+
+    native_value: float
+    last_reset: datetime | None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "native_value": self.native_value,
+            "native_unit_of_measurement": UnitOfEnergy.KILO_WATT_HOUR,
+            "last_reset": self.last_reset.isoformat() if self.last_reset else None,
+        }
 
 
 @dataclass
@@ -299,11 +330,11 @@ class PeriodEnergySensor(_Base, RestoreEntity):
     async def _async_restore(self) -> None:
         if (extra := await self.async_get_last_extra_data()) is None:
             return
+        if (stored := await self.async_get_last_state()) is None or is_foreign(self, stored):
+            return
         data = extra.as_dict()
-        if (stored := await self.async_get_last_state()) is not None and (
-            recorded := await async_newer_recorded_state(self.hass, stored, self.native_unit_of_measurement)
-        ):
-            data = {"native_value": recorded.state, "last_reset": recorded.attributes.get("last_reset")}
+        if recorded := await async_newer_recorded_state(self.hass, stored, UnitOfEnergy.KILO_WATT_HOUR):
+            data = {"native_value": recorded[0], "last_reset": recorded[1].attributes.get("last_reset")}
         try:
             value = float(data["native_value"])
             last_reset = dt_util.parse_datetime(data["last_reset"], raise_on_error=True)

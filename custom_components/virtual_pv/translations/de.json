@@ -18,7 +18,7 @@
       },
       "system": {
         "title": "Wechselrichter, Einspeisegrenze",
-        "description": "Wirkungsgrad: 100 % lassen, wenn die Verluste der Flächen (Standard 14 %) den Wechselrichter schon enthalten.",
+        "description": "AC-Grenze: die AC-Nennleistung aus dem Datenblatt.\n\nWirkungsgrad: nur für einfache Flächen. 100 % lassen, wenn deren Verluste (Standard 14 %) den Wechselrichter schon enthalten. Flächen aus dem Datenblatt haben einen eigenen Wert.",
         "data": {
           "ac_limit_kw": "AC-Grenze Wechselrichter",
           "inverter_efficiency_pct": "Wirkungsgrad Wechselrichter",
@@ -29,6 +29,18 @@
       },
       "plane": {
         "title": "Erste PV-Fläche",
+        "description": "Wie möchtest du die Fläche eingeben? Das lässt sich später ändern.",
+        "menu_options": {
+          "simple": "Einfach",
+          "datasheet": "Aus dem Datenblatt"
+        },
+        "menu_option_descriptions": {
+          "simple": "Spitzenleistung und ein Wert für alle Verluste",
+          "datasheet": "Werte aus den Datenblättern von Modul und Wechselrichter"
+        }
+      },
+      "simple": {
+        "title": "Erste PV-Fläche: Einfach",
         "description": "Azimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
         "data": {
           "plane_name": "Name der Fläche",
@@ -41,6 +53,34 @@
           "start_date": "Installiert ab (optional)"
         },
         "data_description": {
+          "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
+        }
+      },
+      "datasheet": {
+        "title": "Erste PV-Fläche: Aus dem Datenblatt",
+        "description": "Übernimm die Werte aus den Datenblättern von Modul und Wechselrichter. Der Wirkungsgrad des Moduls wird nicht benötigt: Er steckt schon in den Wp.\n\nAzimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
+        "data": {
+          "plane_name": "Name der Fläche",
+          "module_wp": "Modulleistung (Pmax)",
+          "module_count": "Anzahl Module",
+          "tilt": "Neigung (0 = flach, 90 = senkrecht)",
+          "azimuth": "Azimut",
+          "temp_coef_pct": "Temperaturkoeffizient von Pmax",
+          "noct": "Zelltemperatur (NOCT oder NMOT)",
+          "first_year_loss_pct": "Leistungsverlust im ersten Jahr",
+          "annual_loss_pct": "Leistungsverlust pro Jahr danach",
+          "euro_efficiency_pct": "Wechselrichter: Europäischer Wirkungsgrad",
+          "other_losses_pct": "Sonstige Verluste",
+          "calibration": "Kalibrierfaktor",
+          "start_date": "Installiert ab (optional)"
+        },
+        "data_description": {
+          "module_wp": "Bei Standard-Testbedingungen (STC).",
+          "noct": "NMOT ist die neuere Bezeichnung. Nimm den Wert in °C.",
+          "first_year_loss_pct": "Aus der Leistungsgarantie, z. B. 98,5 % nach dem ersten Jahr = 1,5. Gilt von Anfang an.",
+          "annual_loss_pct": "Aus der Leistungsgarantie. Braucht ein Datum bei „Installiert ab“; ohne Datum altern die Module nicht weiter.",
+          "euro_efficiency_pct": "Auch „Euro-Eta“ oder gewichteter Wirkungsgrad; nicht der maximale Wirkungsgrad. Gilt für diese Fläche anstelle des Wirkungsgrads der Anlage.",
+          "other_losses_pct": "Steht in keinem Datenblatt: Kabel, Schmutz, Schnee, Verschattung und Unterschiede zwischen den Modulen. Ohne Wechselrichter und Alterung, die oben eingegeben werden.",
           "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
         }
       },
@@ -86,7 +126,7 @@
       },
       "system": {
         "title": "Wechselrichter, Einspeisegrenze",
-        "description": "Wirkungsgrad: 100 % lassen, wenn die Verluste der Flächen (Standard 14 %) den Wechselrichter schon enthalten.",
+        "description": "AC-Grenze: die AC-Nennleistung aus dem Datenblatt.\n\nWirkungsgrad: nur für einfache Flächen. 100 % lassen, wenn deren Verluste (Standard 14 %) den Wechselrichter schon enthalten. Flächen aus dem Datenblatt haben einen eigenen Wert.",
         "data": {
           "ac_limit_kw": "AC-Grenze Wechselrichter",
           "inverter_efficiency_pct": "Wirkungsgrad Wechselrichter",
@@ -131,6 +171,30 @@
       "step": {
         "user": {
           "title": "PV-Fläche",
+          "description": "Wie möchtest du die Fläche eingeben? Das lässt sich später ändern.",
+          "menu_options": {
+            "simple": "Einfach",
+            "datasheet": "Aus dem Datenblatt"
+          },
+          "menu_option_descriptions": {
+            "simple": "Spitzenleistung und ein Wert für alle Verluste",
+            "datasheet": "Werte aus den Datenblättern von Modul und Wechselrichter"
+          }
+        },
+        "reconfigure": {
+          "title": "PV-Fläche",
+          "description": "Die erste Art ist die, mit der diese Fläche jetzt eingegeben ist. Wähle die andere, um die Fläche umzustellen: Gemeinsame Werte bleiben erhalten, prüfe die übrigen.",
+          "menu_options": {
+            "simple": "Einfach",
+            "datasheet": "Aus dem Datenblatt"
+          },
+          "menu_option_descriptions": {
+            "simple": "Spitzenleistung und ein Wert für alle Verluste",
+            "datasheet": "Werte aus den Datenblättern von Modul und Wechselrichter"
+          }
+        },
+        "simple": {
+          "title": "PV-Fläche: Einfach",
           "description": "Azimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
           "data": {
             "plane_name": "Name der Fläche",
@@ -146,20 +210,31 @@
             "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
           }
         },
-        "reconfigure": {
-          "title": "PV-Fläche",
-          "description": "Azimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
+        "datasheet": {
+          "title": "PV-Fläche: Aus dem Datenblatt",
+          "description": "Übernimm die Werte aus den Datenblättern von Modul und Wechselrichter. Der Wirkungsgrad des Moduls wird nicht benötigt: Er steckt schon in den Wp.\n\nAzimut als Kompassrichtung: 180 = Süd, 90 = Ost, 270 = West.",
           "data": {
             "plane_name": "Name der Fläche",
-            "kwp": "Spitzenleistung",
+            "module_wp": "Modulleistung (Pmax)",
+            "module_count": "Anzahl Module",
             "tilt": "Neigung (0 = flach, 90 = senkrecht)",
             "azimuth": "Azimut",
-            "losses_pct": "Systemverluste",
-            "temp_coef_pct": "Temperaturkoeffizient",
+            "temp_coef_pct": "Temperaturkoeffizient von Pmax",
+            "noct": "Zelltemperatur (NOCT oder NMOT)",
+            "first_year_loss_pct": "Leistungsverlust im ersten Jahr",
+            "annual_loss_pct": "Leistungsverlust pro Jahr danach",
+            "euro_efficiency_pct": "Wechselrichter: Europäischer Wirkungsgrad",
+            "other_losses_pct": "Sonstige Verluste",
             "calibration": "Kalibrierfaktor",
             "start_date": "Installiert ab (optional)"
           },
           "data_description": {
+            "module_wp": "Bei Standard-Testbedingungen (STC).",
+            "noct": "NMOT ist die neuere Bezeichnung. Nimm den Wert in °C.",
+            "first_year_loss_pct": "Aus der Leistungsgarantie, z. B. 98,5 % nach dem ersten Jahr = 1,5. Gilt von Anfang an.",
+            "annual_loss_pct": "Aus der Leistungsgarantie. Braucht ein Datum bei „Installiert ab“; ohne Datum altern die Module nicht weiter.",
+            "euro_efficiency_pct": "Auch „Euro-Eta“ oder gewichteter Wirkungsgrad; nicht der maximale Wirkungsgrad. Gilt für diese Fläche anstelle des Wirkungsgrads der Anlage.",
+            "other_losses_pct": "Steht in keinem Datenblatt: Kabel, Schmutz, Schnee, Verschattung und Unterschiede zwischen den Modulen. Ohne Wechselrichter und Alterung, die oben eingegeben werden.",
             "start_date": "Leer = von Anfang an. Sonst erzeugt die Fläche erst ab diesem Tag, in der Historie und live; auch ein Datum in der Zukunft ist möglich. Bereits live aufgezeichnete Stunden werden nicht neu berechnet."
           }
         }
@@ -182,6 +257,23 @@
         "kw": "Feste kW",
         "percent": "Prozent der kWp"
       }
+    }
+  },
+  "issues": {
+    "deleted_statistics": {
+      "title": "Auch die Statistik von „{name}“ löschen?",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Statistik von „{name}“ löschen",
+            "description": "„{name}“ wurde gelöscht, aber die Langzeitstatistik ({count} Sensoren) ist noch in der Datenbank.\n\n**Mit dem Absenden wird sie endgültig gelöscht.** Die live aufgezeichneten Stunden lassen sich nicht wiederherstellen, auch nicht durch erneutes Anlegen der Anlage.\n\nUm sie zu behalten, schließe dieses Fenster und wähle für diese Meldung *Ignorieren*. Bekommt eine neue Anlage oder Fläche dieselben Entitäts-IDs, wird die alte Statistik in diesem Moment gelöscht, weil sich sonst alte und neue Werte mischen."
+          }
+        }
+      }
+    },
+    "source_missing": {
+      "title": "{name}: Ein Sensor existiert nicht mehr",
+      "description": "Diese in „{name}“ gewählten Sensoren gibt es nicht mehr: {sensors}. Vielleicht wurden sie umbenannt oder entfernt.\n\nOhne den Netzsensor oder einen Verbraucher zählt die Anlage nicht; ein fehlender Sensor der vorhandenen PV zählt als 0 W. Öffne die Einstellungen von „{name}“ (Einstellungen → Geräte & Dienste → Virtual PV) und wähle die richtigen Sensoren."
     }
   },
   "entity": {

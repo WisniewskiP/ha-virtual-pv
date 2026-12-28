@@ -12,7 +12,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.virtual_pv.const import DOMAIN, OPEN_METEO_URL, SUBENTRY_PLANE
@@ -139,6 +139,33 @@ async def test_inverter_efficiency(hass: HomeAssistant, setup) -> None:
     assert state(hass, "sensor.test_pv_pv_power") == pytest.approx(EXPECTED_PV * 0.96, abs=0.1)
 
 
+DATASHEET_PLANE = {
+    "setup": "datasheet", "plane_name": "South", "module_wp": 440, "module_count": 25, "kwp": 11.0, "tilt": 35,
+    "azimuth": 180, "temp_coef_pct": -0.29, "noct": 43, "first_year_loss_pct": 1, "annual_loss_pct": 0.4,
+    "euro_efficiency_pct": 97.5, "other_losses_pct": 9, "calibration": 1.0,
+}
+
+
+async def test_datasheet_plane(hass: HomeAssistant, setup) -> None:
+    from custom_components.virtual_pv.diagnostics import async_get_config_entry_diagnostics
+
+    # the system's inverter efficiency is not applied on top
+    entry = await setup(data={"inverter_efficiency_pct": 50.0}, planes=(DATASHEET_PLANE,))
+    tcell = T + G / 800 * 23
+    dc = 11_000 * G / 1000 * (1 - 0.0029 * (tcell - 25)) * 0.91 * 0.99
+    assert state(hass, "sensor.south_pv_power") == pytest.approx(dc, abs=0.1)
+    assert state(hass, "sensor.test_pv_pv_power") == pytest.approx(dc * 0.975, abs=0.1)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["planes"][0]["datasheet"]["noct"] == 43
+
+
+async def test_datasheet_plane_ages_live(hass: HomeAssistant, setup) -> None:
+    await setup(planes=(DATASHEET_PLANE, {**DATASHEET_PLANE, "plane_name": "Old", "start_date": "2015-06-21"}))
+    # 11 years: 1 % for the first, 0.4 % for each of the ten after it
+    assert state(hass, "sensor.old_pv_power") == pytest.approx(
+        state(hass, "sensor.south_pv_power") * 0.95 / 0.99, rel=1e-4)
+
+
 async def test_two_planes_and_ac_limit(hass: HomeAssistant, setup) -> None:
     east = {**PLANE, "plane_name": "East", "azimuth": 90}
     await setup(data={"ac_limit_kw": 10.0}, planes=(PLANE, east))
@@ -237,6 +264,7 @@ async def test_add_plane_subentry_reloads(hass: HomeAssistant, setup) -> None:
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_PLANE), context={"source": "user"}
     )
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"next_step_id": "simple"})
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {**PLANE, "plane_name": "West", "azimuth": 270}
     )
@@ -284,6 +312,29 @@ async def test_diagnostics_redacts_location(hass: HomeAssistant, setup) -> None:
     assert diag["config"]["longitude"] == "**REDACTED**"
     assert diag["planes"][0]["kwp"] == 12
     assert diag["snapshot"]["pv_w"] == pytest.approx(EXPECTED_PV, abs=0.1)
+
+
+async def test_power_units(hass: HomeAssistant, setup) -> None:
+    from custom_components.virtual_pv.engine import read_power_w
+
+    for value, unit, watts in ((2_500_000, "mW", 2500), (0.002, "GW", 2_000_000), (3, "kW", 3000), (7, None, 7)):
+        hass.states.async_set("sensor.x", str(value), {"unit_of_measurement": unit} if unit else {})
+        assert read_power_w(hass, "sensor.x") == pytest.approx(watts), unit
+
+
+async def test_renamed_source_is_reported(hass: HomeAssistant, setup, freezer) -> None:
+    entry = await setup()
+    issue = ("virtual_pv", f"source_missing_{entry.entry_id}")
+    issues = ir.async_get(hass).issues
+    hass.states.async_set("sensor.balcony", "unavailable")  # still exists
+    hass.states.async_remove("sensor.grid")
+    await tick(hass, freezer, 4, 60)
+    assert issue not in issues
+    await tick(hass, freezer, 3, 60)
+    assert issues[issue].translation_placeholders == {"name": "Test PV", "sensors": "`sensor.grid`"}
+    hass.states.async_set("sensor.grid", "2000", {"unit_of_measurement": "W"})
+    await tick(hass, freezer)
+    assert issue not in issues
 
 
 async def test_missing_source_pauses(hass: HomeAssistant, setup, freezer) -> None:

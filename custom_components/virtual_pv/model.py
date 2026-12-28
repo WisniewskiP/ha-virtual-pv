@@ -14,6 +14,8 @@ import math
 # Tcell = Tair + G/800 * 25 K
 NOCT_RISE_K = 25.0
 NOCT_IRRADIANCE = 800.0
+NOCT_AIR_TEMPERATURE = 20.0
+YEAR_S = 365.25 * 86400.0
 STC_IRRADIANCE = 1000.0
 STC_TEMPERATURE = 25.0
 
@@ -24,6 +26,16 @@ SAMPLE_SHIFT_S = -7.5 * 60
 # Default inverter efficiency: 1.0, because the 14 % PVGIS system losses already
 # include the inverter. Users whose plane losses exclude it set e.g. 0.96.
 DEFAULT_INVERTER_EFFICIENCY = 1.0
+
+
+@dataclass(frozen=True)
+class DatasheetParams:
+    """Datasheet values that a simple plane covers with its losses and the NOCT default."""
+
+    noct: float  # °C, NOCT or NMOT
+    inverter_efficiency: float  # European efficiency, fraction; replaces the system's
+    first_year_loss: float  # fraction, counts from the start
+    annual_loss: float  # fraction per year after the first, needs a start date
 
 
 @dataclass(frozen=True)
@@ -39,6 +51,7 @@ class PlaneParams:
     temp_coef: float = -0.0037  # 1/K, -0.0037 = -0.37 %/K
     calibration: float = 1.0
     start_ts: float | None = None  # produces from this unix time on; None = always
+    datasheet: DatasheetParams | None = None  # None = simple plane
 
     def active(self, ts: float) -> bool:
         return self.start_ts is None or ts >= self.start_ts
@@ -83,16 +96,28 @@ def compass_to_open_meteo_azimuth(azimuth: float) -> float:
     return a
 
 
-def cell_temperature(t_air: float, g: float) -> float:
+def cell_temperature(t_air: float, g: float, rise_k: float = NOCT_RISE_K) -> float:
     """NOCT approximation."""
-    return t_air + g / NOCT_IRRADIANCE * NOCT_RISE_K
+    return t_air + g / NOCT_IRRADIANCE * rise_k
 
 
-def plane_dc_power_w(plane: PlaneParams, g: float, t_air: float) -> float:
-    """DC power of one plane in W."""
+def ageing_factor(plane: PlaneParams, ts: float | None) -> float:
+    """Remaining share of the module power: first-year loss, then a yearly loss.
+
+    Without a start date the modules stay new: only the first-year loss counts.
+    """
+    if (d := plane.datasheet) is None:
+        return 1.0
+    years = 0.0 if ts is None or plane.start_ts is None else (ts - plane.start_ts) / YEAR_S - 1.0
+    return max(1.0 - d.first_year_loss - d.annual_loss * max(years, 0.0), 0.0)
+
+
+def plane_dc_power_w(plane: PlaneParams, g: float, t_air: float, ts: float | None = None) -> float:
+    """DC power of one plane in W. ts: unix time, for the ageing of datasheet planes."""
     if g <= 0:
         return 0.0
-    tcell = cell_temperature(t_air, g)
+    rise = NOCT_RISE_K if plane.datasheet is None else plane.datasheet.noct - NOCT_AIR_TEMPERATURE
+    tcell = cell_temperature(t_air, g, rise)
     p_kw = (
         plane.calibration
         * plane.kwp
@@ -101,16 +126,24 @@ def plane_dc_power_w(plane: PlaneParams, g: float, t_air: float) -> float:
         * (1.0 - plane.losses)
         * (1.0 + plane.temp_coef * (tcell - STC_TEMPERATURE))
     )
-    return max(p_kw, 0.0) * 1000.0
+    return max(p_kw, 0.0) * 1000.0 * ageing_factor(plane, ts)
 
 
 def ac_power_w(
-    dc_powers_w: list[float],
+    planes: list[PlaneParams],
+    plane_w: dict[str, float],
     ac_limit_w: float | None,
     inverter_efficiency: float = DEFAULT_INVERTER_EFFICIENCY,
 ) -> float:
-    """Sum of planes → inverter: min(Σ P_dc · η_inv, AC limit)."""
-    p = sum(dc_powers_w) * inverter_efficiency
+    """Sum of planes → inverter: min(Σ P_dc · η_inv, AC limit).
+
+    A datasheet plane brings its own inverter efficiency; the system's is for
+    the simple planes, whose losses usually include the inverter.
+    """
+    p = sum(
+        plane_w[x.plane_id] * (x.datasheet.inverter_efficiency if x.datasheet else inverter_efficiency)
+        for x in planes
+    )
     if ac_limit_w is not None and ac_limit_w > 0:
         p = min(p, ac_limit_w)
     return max(p, 0.0)
@@ -229,13 +262,14 @@ def hour_result(
     inverter_efficiency: float,
     export_limit_w_: float | None,
     keep_existing_pv: bool,
+    ts: float | None = None,
 ) -> HourResult:
     """One hour with constant mean powers, same maths as the live engine.
 
-    weather: plane_id → (mean GTI W/m², temperature °C) of the hour.
+    weather: plane_id → (mean GTI W/m², temperature °C) of the hour. ts: its start.
     """
-    plane_w = {p.plane_id: plane_dc_power_w(p, *weather[p.plane_id]) for p in planes}
-    pv = ac_power_w(list(plane_w.values()), ac_limit_w, inverter_efficiency) if planes else 0.0
+    plane_w = {p.plane_id: plane_dc_power_w(p, *weather[p.plane_id], ts) for p in planes}
+    pv = ac_power_w(planes, plane_w, ac_limit_w, inverter_efficiency)
     ex_pv = max(src.existing_pv_w, 0.0)
     house = house_load_w(src.grid_import_w, src.grid_export_w, ex_pv, src.excluded_w, src.added_w)
     bal = virtual_balance(house, pv + (ex_pv if keep_existing_pv else 0.0), export_limit_w_)

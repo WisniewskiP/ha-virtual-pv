@@ -1,9 +1,9 @@
 """Config flow (UI only).
 
 Setup: "user" (name, location, sources, loads) → "system" (inverter, export
-limit) → "history" (back-fill start, history sources) → "plane"
-(first PV plane). Further planes are config
-subentries ("Add PV plane"); system settings are changed in the options flow.
+limit) → "history" (back-fill start, history sources) → "plane" (menu: first PV
+plane, simple or from the datasheets). Further planes are config subentries
+("Add PV plane"); system settings are changed in the options flow.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import voluptuous as vol
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -29,14 +30,17 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_AC_LIMIT,
     CONF_ADDED_LOADS,
+    CONF_ANNUAL_LOSS,
     CONF_AZIMUTH,
     CONF_CALIBRATION,
+    CONF_EURO_EFF,
     CONF_EXCLUDED_LOADS,
     CONF_EXISTING_PV,
     CONF_EXISTING_PV_MODE,
     CONF_EXPORT_LIMIT_KW,
     CONF_EXPORT_LIMIT_MODE,
     CONF_EXPORT_LIMIT_PCT,
+    CONF_FIRST_YEAR_LOSS,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_HIST_ADDED,
@@ -50,15 +54,25 @@ from .const import (
     CONF_LATITUDE,
     CONF_LONGITUDE,
     CONF_LOSSES,
+    CONF_MODULE_COUNT,
+    CONF_MODULE_WP,
+    CONF_NOCT,
+    CONF_OTHER_LOSSES,
     CONF_PLANE_NAME,
     CONF_PLANE_START,
+    CONF_SETUP,
     CONF_TEMP_COEF,
     CONF_TILT,
+    DEFAULT_ANNUAL_LOSS_PCT,
     DEFAULT_AZIMUTH,
     DEFAULT_CALIBRATION,
+    DEFAULT_EURO_EFF_PCT,
     DEFAULT_EXPORT_LIMIT_PCT,
+    DEFAULT_FIRST_YEAR_LOSS_PCT,
     DEFAULT_INVERTER_EFF_PCT,
     DEFAULT_LOSSES_PCT,
+    DEFAULT_NOCT,
+    DEFAULT_OTHER_LOSSES_PCT,
     DEFAULT_TEMP_COEF_PCT,
     DOMAIN,
     EXISTING_PV_KEEP,
@@ -67,6 +81,8 @@ from .const import (
     EXPORT_LIMIT_OFF,
     EXPORT_LIMIT_PCT,
     OPEN_METEO_TERMS_URL,
+    SETUP_DATASHEET,
+    SETUP_SIMPLE,
     SUBENTRY_PLANE,
 )
 
@@ -172,6 +188,31 @@ PLANE_SCHEMA = vol.Schema(
     }
 )
 
+# The same plane from the module's and the inverter's datasheet.
+DATASHEET_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_PLANE_NAME, default="Roof"): selector.TextSelector(),
+        vol.Required(CONF_MODULE_WP): _number(1, 2000, 0.1, "Wp"),
+        vol.Required(CONF_MODULE_COUNT): _number(1, 100000, 1),
+        vol.Required(CONF_TILT, default=30): _number(0, 90, 1, "°"),
+        vol.Required(CONF_AZIMUTH, default=DEFAULT_AZIMUTH): _number(0, 359, 1, "°"),
+        vol.Required(CONF_TEMP_COEF, default=DEFAULT_TEMP_COEF_PCT): _number(-1, 0, 0.001, "%/K"),
+        vol.Required(CONF_NOCT, default=DEFAULT_NOCT): _number(30, 70, 0.1, "°C"),
+        vol.Required(CONF_FIRST_YEAR_LOSS, default=DEFAULT_FIRST_YEAR_LOSS_PCT): _number(0, 10, 0.01, "%"),
+        vol.Required(CONF_ANNUAL_LOSS, default=DEFAULT_ANNUAL_LOSS_PCT): _number(0, 5, 0.01, "%"),
+        vol.Required(CONF_EURO_EFF, default=DEFAULT_EURO_EFF_PCT): _number(50, 100, 0.01, "%"),
+        vol.Required(CONF_OTHER_LOSSES, default=DEFAULT_OTHER_LOSSES_PCT): _number(0, 50, 0.1, "%"),
+        vol.Required(CONF_CALIBRATION, default=DEFAULT_CALIBRATION): _number(0.5, 1.5, 0.001),
+        vol.Optional(CONF_PLANE_START): selector.DateSelector(),
+    }
+)
+
+
+def datasheet_plane(user_input: dict[str, Any]) -> dict[str, Any]:
+    """Data of a datasheet plane: the form's values and the resulting kWp."""
+    kwp = round(user_input[CONF_MODULE_WP] * user_input[CONF_MODULE_COUNT] / 1000.0, 4)
+    return {**user_input, CONF_SETUP: SETUP_DATASHEET, CONF_KWP: kwp}
+
 
 def validate_sources(user_input: dict[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
@@ -259,21 +300,31 @@ class VirtualPVConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_plane(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="plane", menu_options=[SETUP_SIMPLE, SETUP_DATASHEET])
+
+    async def async_step_simple(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            data = {k: v for k, v in self._system.items() if k != CONF_NAME}
-            return self.async_create_entry(
-                title=self._system[CONF_NAME],
-                data=data,
-                subentries=[
-                    {
-                        "data": user_input,
-                        "subentry_type": SUBENTRY_PLANE,
-                        "title": user_input[CONF_PLANE_NAME],
-                        "unique_id": None,
-                    }
-                ],
-            )
-        return self.async_show_form(step_id="plane", data_schema=PLANE_SCHEMA)
+            return self._create(user_input)
+        return self.async_show_form(step_id=SETUP_SIMPLE, data_schema=PLANE_SCHEMA)
+
+    async def async_step_datasheet(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._create(datasheet_plane(user_input))
+        return self.async_show_form(step_id=SETUP_DATASHEET, data_schema=DATASHEET_SCHEMA)
+
+    def _create(self, plane: dict[str, Any]) -> ConfigFlowResult:
+        return self.async_create_entry(
+            title=self._system[CONF_NAME],
+            data={k: v for k, v in self._system.items() if k != CONF_NAME},
+            subentries=[
+                {
+                    "data": plane,
+                    "subentry_type": SUBENTRY_PLANE,
+                    "title": plane[CONF_PLANE_NAME],
+                    "unique_id": None,
+                }
+            ],
+        )
 
 
 class VirtualPVOptionsFlow(OptionsFlow):
@@ -323,20 +374,36 @@ class VirtualPVOptionsFlow(OptionsFlow):
 
 
 class PlaneSubentryFlow(ConfigSubentryFlow):
-    """Add or reconfigure a PV plane."""
+    """Add or reconfigure a PV plane, simple or from the datasheets."""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(title=user_input[CONF_PLANE_NAME], data=user_input)
-        return self.async_show_form(step_id="user", data_schema=PLANE_SCHEMA)
+        return self.async_show_menu(step_id="user", menu_options=[SETUP_SIMPLE, SETUP_DATASHEET])
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        subentry = self._get_reconfigure_subentry()
+        """The plane's present kind comes first; picking the other one converts the plane."""
+        options = [SETUP_SIMPLE, SETUP_DATASHEET]
+        if self._get_reconfigure_subentry().data.get(CONF_SETUP) == SETUP_DATASHEET:
+            options.reverse()
+        return self.async_show_menu(step_id="reconfigure", menu_options=options)
+
+    async def async_step_simple(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         if user_input is not None:
+            return self._save(user_input)
+        return self._form(SETUP_SIMPLE, PLANE_SCHEMA)
+
+    async def async_step_datasheet(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            return self._save(datasheet_plane(user_input))
+        return self._form(SETUP_DATASHEET, DATASHEET_SCHEMA)
+
+    def _form(self, step_id: str, schema: vol.Schema) -> SubentryFlowResult:
+        if self.source == SOURCE_RECONFIGURE:
+            schema = self.add_suggested_values_to_schema(schema, dict(self._get_reconfigure_subentry().data))
+        return self.async_show_form(step_id=step_id, data_schema=schema)
+
+    def _save(self, plane: dict[str, Any]) -> SubentryFlowResult:
+        if self.source == SOURCE_RECONFIGURE:
             return self.async_update_and_abort(
-                self._get_entry(), subentry, title=user_input[CONF_PLANE_NAME], data=user_input
+                self._get_entry(), self._get_reconfigure_subentry(), title=plane[CONF_PLANE_NAME], data=plane
             )
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(PLANE_SCHEMA, dict(subentry.data)),
-        )
+        return self.async_create_entry(title=plane[CONF_PLANE_NAME], data=plane)

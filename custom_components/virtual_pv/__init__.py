@@ -14,7 +14,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSu
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -22,14 +22,17 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_AC_LIMIT,
     CONF_ADDED_LOADS,
+    CONF_ANNUAL_LOSS,
     CONF_AZIMUTH,
     CONF_CALIBRATION,
+    CONF_EURO_EFF,
     CONF_EXCLUDED_LOADS,
     CONF_EXISTING_PV,
     CONF_EXISTING_PV_MODE,
     CONF_EXPORT_LIMIT_KW,
     CONF_EXPORT_LIMIT_MODE,
     CONF_EXPORT_LIMIT_PCT,
+    CONF_FIRST_YEAR_LOSS,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_HIST_ADDED,
@@ -43,10 +46,13 @@ from .const import (
     CONF_LATITUDE,
     CONF_LONGITUDE,
     CONF_LOSSES,
+    CONF_NOCT,
+    CONF_OTHER_LOSSES,
     CONF_PLANE_ID,
     CONF_PLANE_NAME,
     CONF_PLANE_START,
     CONF_PLANES,
+    CONF_SETUP,
     CONF_TEMP_COEF,
     CONF_TILT,
     DEFAULT_CALIBRATION,
@@ -58,12 +64,14 @@ from .const import (
     EXPORT_LIMIT_OFF,
     EXPORT_LIMIT_PCT,
     OLD_PRICE_KEYS,
+    SETUP_DATASHEET,
     SUBENTRY_PLANE,
 )
 from .coordinator import WeatherCoordinator
+from .deleted import async_get_deleted
 from .engine import SystemConfig, VirtualPVEngine
-from .history import HistoryBackfill, HistorySources
-from .model import PlaneParams, export_limit_w
+from .history import HistoryBackfill, HistorySources, async_remove_store
+from .model import DatasheetParams, PlaneParams, export_limit_w
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -101,16 +109,23 @@ def plane_start_ts(value: Any) -> float | None:
 
 
 def plane_from_data(plane_id: str, d: dict[str, Any] | MappingProxyType) -> PlaneParams:
+    sheet = d.get(CONF_SETUP) == SETUP_DATASHEET
     return PlaneParams(
         plane_id=plane_id,
         name=d.get(CONF_PLANE_NAME, plane_id),
         kwp=float(d[CONF_KWP]),
         tilt=float(d[CONF_TILT]),
         azimuth=float(d[CONF_AZIMUTH]),
-        losses=float(d.get(CONF_LOSSES, DEFAULT_LOSSES_PCT)) / 100.0,
+        losses=float(d[CONF_OTHER_LOSSES] if sheet else d.get(CONF_LOSSES, DEFAULT_LOSSES_PCT)) / 100.0,
         temp_coef=float(d.get(CONF_TEMP_COEF, DEFAULT_TEMP_COEF_PCT)) / 100.0,
         calibration=float(d.get(CONF_CALIBRATION, DEFAULT_CALIBRATION)),
         start_ts=plane_start_ts(d.get(CONF_PLANE_START)),
+        datasheet=DatasheetParams(
+            noct=float(d[CONF_NOCT]),
+            inverter_efficiency=float(d[CONF_EURO_EFF]) / 100.0,
+            first_year_loss=float(d[CONF_FIRST_YEAR_LOSS]) / 100.0,
+            annual_loss=float(d[CONF_ANNUAL_LOSS]) / 100.0,
+        ) if sheet else None,
     )
 
 
@@ -196,6 +211,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         confirmed(call)
         await loaded(call).runtime_data.history.async_clear()
 
+    await async_get_deleted(hass)  # shows open warnings again after a restart
     entry_schema = vol.Schema({vol.Required("config_entry_id"): cv.string})
     confirm_schema = entry_schema.extend({vol.Required("confirm"): cv.boolean})
     hass.services.async_register(DOMAIN, SERVICE_RESET, reset, schema=entry_schema)
@@ -245,6 +261,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VirtualPVConfigEntry) ->
     entry.runtime_data = VirtualPVRuntime(coordinator=coordinator, engine=engine, history=history)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await (await async_get_deleted(hass)).async_claim(entry)
     engine.async_start()
     entry.async_on_unload(engine.async_stop)
     entry.async_on_unload(history.async_stop)
@@ -258,8 +275,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: VirtualPVConfigEntry) ->
     return True
 
 
-async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def _async_reload(hass: HomeAssistant, entry: VirtualPVConfigEntry) -> None:
+    # Deleted planes. Their entities can be gone from the registry already, depending on the HA version.
+    engine = entry.runtime_data.engine
+    for plane in engine.planes:
+        if plane.plane_id not in entry.subentries:
+            ids = [e.entity_id for e in engine.plane_entities.pop(plane.plane_id, []) if e.entity_id]
+            await (await async_get_deleted(hass)).async_add(f"{entry.title}, {plane.name}", ids)
     hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """The system was deleted; its entities still exist at this point."""
+    ids = [
+        e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if e.domain == Platform.SENSOR
+    ]
+    await async_remove_store(hass, entry.entry_id)
+    await (await async_get_deleted(hass)).async_add(entry.title, ids)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VirtualPVConfigEntry) -> bool:

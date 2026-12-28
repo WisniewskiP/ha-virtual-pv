@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import asy
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.virtual_pv.const import DOMAIN, OPEN_METEO_URL, SUBENTRY_PLANE
 
@@ -38,7 +39,7 @@ async def start(recorder_mock, hass: HomeAssistant, aioclient_mock: AiohttpClien
     """Start the integration with saved values and later recorded states (minutes before now, state, attributes)."""
     await hass.config.async_set_time_zone("UTC")
 
-    async def _start(recorded: dict[str, list[tuple[float, str, dict]]]) -> None:
+    async def _start(recorded: dict[str, list[tuple[float, str, dict]]], existing: bool = True) -> None:
         for entity_id, states in recorded.items():
             for minutes, value, attributes in states:
                 freezer.move_to(NOW - timedelta(minutes=minutes))
@@ -63,6 +64,12 @@ async def start(recorder_mock, hass: HomeAssistant, aioclient_mock: AiohttpClien
             subentries_data=[{"data": PLANE, "subentry_type": SUBENTRY_PLANE, "title": "South", "unique_id": None}],
         )
         entry.add_to_hass(hass)
+        if existing:  # the entities are older than what was saved for them
+            freezer.move_to(NOW - timedelta(days=1))
+            for key in ("pv_energy", "pv_energy_daily", "grid_energy_saved"):
+                er.async_get(hass).async_get_or_create(
+                    "sensor", DOMAIN, f"{entry.entry_id}_{key}", suggested_object_id=f"test_pv_{key}", config_entry=entry)
+            freezer.move_to(NOW)
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
@@ -102,6 +109,14 @@ async def test_recorded_period_that_has_ended_is_not_restored(hass: HomeAssistan
     assert value(hass, DAILY) == 0
 
 
-async def test_recorded_state_in_another_unit_is_ignored(hass: HomeAssistant, start) -> None:
-    await start({TOTAL: [(6, "10700", {"unit_of_measurement": "Wh"})]})
-    assert value(hass, TOTAL) == 10.0
+@pytest.mark.parametrize(("unit", "expected"), [("Wh", 10.7), ("m³", 10.0)])
+async def test_recorded_state_in_another_unit(hass: HomeAssistant, start, unit: str, expected: float) -> None:
+    """The user can show a counter in another unit; the crash protection still works."""
+    await start({TOTAL: [(6, "10700", {"unit_of_measurement": unit})]})
+    assert value(hass, TOTAL) == expected
+
+
+async def test_values_of_a_deleted_system_are_not_restored(hass: HomeAssistant, start) -> None:
+    """The saved values are older than the entities: they belong to an earlier system of the same name."""
+    await start({TOTAL: [(6, "10.7", KWH)]}, existing=False)
+    assert value(hass, TOTAL) == value(hass, DAILY) == value(hass, SAVED_KWH) == 0

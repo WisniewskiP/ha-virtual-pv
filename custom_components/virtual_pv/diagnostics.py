@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -24,7 +25,7 @@ async def async_get_config_entry_diagnostics(
         "planes": [
             {"id": p.plane_id, "name": p.name, "kwp": p.kwp, "tilt": p.tilt, "azimuth": p.azimuth,
              "losses": p.losses, "temp_coef": p.temp_coef, "calibration": p.calibration,
-             "start_ts": p.start_ts}
+             "start_ts": p.start_ts, "datasheet": asdict(p.datasheet) if p.datasheet else None}
             for p in engine.planes
         ],
         "weather": None if weather is None else {

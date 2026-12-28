@@ -15,6 +15,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import get_last_state_changes
 from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers.entity import Entity
+from homeassistant.util.unit_conversion import EnergyConverter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,8 +32,13 @@ def _is_number(state: State) -> bool:
     return True
 
 
-async def async_newer_recorded_state(hass: HomeAssistant, stored: State, unit: str | None) -> State | None:
-    """The entity's last recorded numeric state if it is newer than the stored one, else None."""
+def is_foreign(entity: Entity, stored: State) -> bool:
+    """True if the state is older than the entity: left by a deleted one with the same entity id."""
+    return entity.registry_entry is not None and stored.last_updated < entity.registry_entry.created_at
+
+
+async def async_newer_recorded_state(hass: HomeAssistant, stored: State, unit: str) -> tuple[float, State] | None:
+    """The entity's last recorded value (in the given unit) and state if newer than the stored one, else None."""
     if "recorder" not in hass.config.components:
         return None
     entity_id = stored.entity_id
@@ -47,7 +54,8 @@ async def async_newer_recorded_state(hass: HomeAssistant, stored: State, unit: s
         return None
     last = max(numeric, key=lambda s: s.last_updated)
     # by time, not by value: after a counter reset the newer value is the smaller one
-    if last.last_updated <= stored.last_updated or last.attributes.get("unit_of_measurement") != unit:
+    shown_unit = last.attributes.get("unit_of_measurement")  # the user can choose another one
+    if last.last_updated <= stored.last_updated or shown_unit not in EnergyConverter.VALID_UNITS:
         return None
     _LOGGER.debug("%s: restored from the recorder (%s, saved value %s)", entity_id, last.state, stored.state)
-    return last
+    return EnergyConverter.convert(float(last.state), shown_unit, unit), last

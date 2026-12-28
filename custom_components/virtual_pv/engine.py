@@ -15,13 +15,24 @@ from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import PowerConverter
 
-from .const import CALC_INTERVAL, EXISTING_PV_KEEP, MAX_GAP_S, MAX_GAPS_KEPT
+from .const import (
+    CALC_INTERVAL,
+    DOMAIN,
+    EXISTING_PV_KEEP,
+    EXISTING_PV_REPLACE,
+    MAX_GAP_S,
+    MAX_GAPS_KEPT,
+    SOURCE_MISSING_AFTER,
+)
 from .coordinator import WeatherCoordinator
 from .model import (
     PlaneParams,
@@ -48,12 +59,6 @@ DAILY = "daily"
 WEEKLY = "weekly"
 MONTHLY = "monthly"
 PERIODS = (DAILY, WEEKLY, MONTHLY)
-
-_UNIT_FACTOR = {
-    UnitOfPower.WATT: 1.0,
-    UnitOfPower.KILO_WATT: 1000.0,
-    UnitOfPower.MEGA_WATT: 1_000_000.0,
-}
 
 
 def plane_energy_key(plane_id: str) -> str:
@@ -137,7 +142,9 @@ def read_power_w(hass: HomeAssistant, entity_id: str | None) -> float | None:
     v = read_value(hass, entity_id)
     if v is None:
         return None
-    return v[0] * _UNIT_FACTOR.get(v[1], 1.0)
+    if v[1] not in PowerConverter.VALID_UNITS:
+        return v[0]
+    return PowerConverter.convert(v[0], v[1], UnitOfPower.WATT)
 
 
 class VirtualPVEngine:
@@ -163,14 +170,20 @@ class VirtualPVEngine:
         )
         now = dt_util.utcnow()
         self.last_reset: dict[str, datetime] = {p: period_start(p, now) for p in PERIODS}
+        # Set by a counter reset; only for a "grid energy saved" that can decrease.
+        self.saved_reset: datetime | None = None
         self._restored: set[str] = set()
         self._last_calc: datetime | None = None
         self._listeners: list[Callable[[], None]] = []
+        # plane_id → its entities, which know their present entity ids
+        self.plane_entities: dict[str, list[Entity]] = {}
         self._unsubs: list[CALLBACK_TYPE] = []
         self.gaps: deque[dict[str, Any]] = deque(maxlen=MAX_GAPS_KEPT)
         # last valid reading per source: (W, time) – bridges short dropouts
         self._last_valid: dict[str, tuple[float, datetime]] = {}
         self._gap_start: datetime | None = None
+        # sources that do not exist, and since when
+        self._missing_since: dict[str, datetime] = {}
 
     # ---- lifecycle -------------------------------------------------------
 
@@ -192,6 +205,7 @@ class VirtualPVEngine:
     def async_stop(self) -> None:
         while self._unsubs:
             self._unsubs.pop()()
+        ir.async_delete_issue(self.hass, DOMAIN, self._missing_issue)
 
     @callback
     def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
@@ -222,6 +236,8 @@ class VirtualPVEngine:
             self.totals[key] = 0.0
         now = dt_util.utcnow()
         self.last_reset = dict.fromkeys(PERIODS, now)
+        if self.config.existing_pv_mode == EXISTING_PV_REPLACE:
+            self.saved_reset = now
         self._notify()
 
     # ---- events ----------------------------------------------------------
@@ -230,6 +246,31 @@ class VirtualPVEngine:
     def _on_interval(self, now: datetime) -> None:
         self.async_step(dt_util.utcnow())
         self._notify()
+        self._check_sources(now)
+
+    @property
+    def _missing_issue(self) -> str:
+        return f"source_missing_{self.coordinator.config_entry.entry_id}"
+
+    @callback
+    def _check_sources(self, now: datetime) -> None:
+        """Repairs notice for sources that were renamed or removed; "unavailable" ones still exist."""
+        if not self.hass.is_running:
+            return
+        missing = [e for e in self.config.tracked_entities if self.hass.states.get(e) is None]
+        self._missing_since = {e: self._missing_since.get(e, now) for e in missing}
+        if gone := sorted(e for e, since in self._missing_since.items() if now - since >= SOURCE_MISSING_AFTER):
+            ir.async_create_issue(
+                self.hass, DOMAIN, self._missing_issue,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="source_missing",
+                translation_placeholders={
+                    "name": self.coordinator.config_entry.title, "sensors": ", ".join(f"`{e}`" for e in gone),
+                },
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, self._missing_issue)
 
     @callback
     def _on_source_change(self, event: Event[Any]) -> None:
@@ -284,11 +325,9 @@ class VirtualPVEngine:
                     snap.missing = "weather"
                     break
                 snap.plane_g[p.plane_id] = sample[0]
-                snap.plane_w[p.plane_id] = plane_dc_power_w(p, *sample)
+                snap.plane_w[p.plane_id] = plane_dc_power_w(p, *sample, ts)
             else:
-                snap.pv_w = ac_power_w(
-                    list(snap.plane_w.values()), cfg.ac_limit_w, cfg.inverter_efficiency
-                )
+                snap.pv_w = ac_power_w(self.planes, snap.plane_w, cfg.ac_limit_w, cfg.inverter_efficiency)
         else:
             snap.missing = "weather"
 

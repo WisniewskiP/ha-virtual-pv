@@ -245,6 +245,8 @@ async def test_update_from_0_3_fills_only_the_planes(hass: HomeAssistant, system
     await async_wait_recording_done(hass)
     for s in history.data["series"].values():  # 0.3.0 stored no keys
         s.pop("key")
+    await history.store.async_save(history.data)
+    await history.async_load()
     assert sorted(await hourly_rows(hass, PLANE_ID)) == [10]
     system_before = await hourly_rows(hass, PV_ID)
 
@@ -385,6 +387,8 @@ async def test_plane_start_date_in_history(recorder_mock, hass: HomeAssistant, a
 async def test_updates_keep_the_history(hass: HomeAssistant, system) -> None:
     """Without start dates and prices the fingerprint is the one 0.4.0 stored, so nothing is recalculated."""
     from custom_components.virtual_pv.history import HistoryBackfill, _fingerprint
+    from custom_components.virtual_pv.const import OLD_PRICE_KEYS
+    from custom_components.virtual_pv.model import DatasheetParams
 
     h = system.runtime_data.history
     plane_fields = ("plane_id", "name", "kwp", "tilt", "azimuth", "losses", "temp_coef", "calibration")
@@ -404,6 +408,16 @@ async def test_updates_keep_the_history(hass: HomeAssistant, system) -> None:
     assert h.fingerprint == without_prices
     dates = {backfill([replace(p, start_ts=ts) for p in h.planes]).fingerprint for ts in (1.0, 2.0)}
     assert len({without_prices, *dates}) == 3  # setting or changing a date rebuilds
+    sheets = {backfill([replace(p, datasheet=DatasheetParams(noct, 0.97, 0.01, 0.004)) for p in h.planes]).fingerprint
+              for noct in (43.0, 45.0)}
+    assert len({without_prices, *sheets}) == 3  # so does going to or changing datasheet values
+
+    # with a start date: the fields 0.5.0 to 0.7.0 stored, no "datasheet"
+    dated = [replace(p, start_ts=1.0) for p in h.planes]
+    assert backfill(dated).fingerprint == _fingerprint(
+        h.start, [{k: getattr(p, k) for k in (*plane_fields, "start_ts")} for p in dated],
+        {**h.config.__dict__, **dict.fromkeys(OLD_PRICE_KEYS)},
+        {**h.sources.__dict__, "import_price": None, "feed_in_price": None}, 52.5, 13.4)
 
     # back-filled with prices before 0.7.0: converted once, money counters forgotten
     new = backfill(prices={"import_price": 0.3, "feed_in_price_entity": "sensor.feed"})

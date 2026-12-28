@@ -1,11 +1,15 @@
 """Model tests: PV per plane (against a separate copy of the formula) and balance."""
 
+from dataclasses import replace
+
 import pytest
 
 from custom_components.virtual_pv.model import (
+    DatasheetParams,
     PlaneParams,
     WeatherSeries,
     ac_power_w,
+    ageing_factor,
     compass_to_open_meteo_azimuth,
     energy_kwh,
     house_load_w,
@@ -14,6 +18,12 @@ from custom_components.virtual_pv.model import (
 )
 
 PLANE = PlaneParams("p1", "South", kwp=12.0, tilt=35, azimuth=180, calibration=0.95)
+
+
+def ac(powers, limit, efficiency=1.0, planes=None):
+    """ac_power_w for planes with these DC powers (simple planes unless given)."""
+    planes = planes or [PlaneParams(str(i), "x", 1, 30, 180) for i in range(len(powers))]
+    return ac_power_w(planes, {p.plane_id: w for p, w in zip(planes, powers, strict=True)}, limit, efficiency)
 
 
 def reference_pv_model(g, temp, kwp):
@@ -48,9 +58,9 @@ def test_azimuth_conversion(compass, om):
 
 
 def test_ac_limit_clips():
-    assert ac_power_w([6000, 7000], 10_000) == 10_000
-    assert ac_power_w([6000, 3000], 10_000) == 9_000
-    assert ac_power_w([6000], None) == 6000
+    assert ac([6000, 7000], 10_000) == 10_000
+    assert ac([6000, 3000], 10_000) == 9_000
+    assert ac([6000], None) == 6000
 
 
 def test_series_interpolation_shift():
@@ -101,11 +111,49 @@ def test_energy_step():
 
 
 def test_inverter_efficiency():
-    assert ac_power_w([5000, 5000], None, 0.96) == pytest.approx(9600)
+    assert ac([5000, 5000], None, 0.96) == pytest.approx(9600)
     # efficiency applies before the AC limit
-    assert ac_power_w([6000, 6000], 11_000, 0.96) == pytest.approx(11_000)
-    assert ac_power_w([6000, 5000], 11_000, 0.96) == pytest.approx(10_560)
-    assert ac_power_w([5000], None) == 5000  # default 1.0
+    assert ac([6000, 6000], 11_000, 0.96) == pytest.approx(11_000)
+    assert ac([6000, 5000], 11_000, 0.96) == pytest.approx(10_560)
+    assert ac([5000], None) == 5000  # default 1.0
+
+
+SHEET = DatasheetParams(noct=41.0, inverter_efficiency=0.97, first_year_loss=0.01, annual_loss=0.004)
+START = 1_700_000_000.0
+YEAR = 365.25 * 86400
+
+
+def test_datasheet_inverter_only_for_its_own_plane():
+    """Mixed kinds: each plane gets one inverter efficiency, never both."""
+    planes = [PlaneParams("a", "simple", 5, 30, 180), PlaneParams("b", "sheet", 5, 30, 180, datasheet=SHEET)]
+    assert ac([1000, 1000], None, 1.0, planes) == pytest.approx(1970)
+    assert ac([1000, 1000], None, 0.5, planes) == pytest.approx(1470)
+
+
+def test_datasheet_cell_temperature_and_ageing():
+    plane = PlaneParams("p", "x", kwp=10, tilt=30, azimuth=180, losses=0.1, temp_coef=-0.003,
+                        start_ts=START, datasheet=SHEET)
+    # 800 W/m² at 20 °C is the NOCT condition: the cell has 41 °C, 16 K above 25 °C
+    new = 8000 * 0.9 * (1 - 0.003 * 16) * 0.99
+    assert plane_dc_power_w(plane, 800, 20, START) == pytest.approx(new)
+    assert plane_dc_power_w(plane, 800, 20, START + 11 * YEAR) == pytest.approx(new / 0.99 * 0.95)
+
+
+def test_ageing_factor():
+    plane = PlaneParams("p", "x", 10, 30, 180, start_ts=START, datasheet=SHEET)
+    for years, expected in ((-1, 0.99), (0, 0.99), (1, 0.99), (2, 0.986), (26, 0.89), (900, 0.0)):
+        assert ageing_factor(plane, START + years * YEAR) == pytest.approx(expected), years
+    assert ageing_factor(replace(plane, start_ts=None), START + 26 * YEAR) == pytest.approx(0.99)
+    assert ageing_factor(replace(plane, datasheet=None), START + 26 * YEAR) == 1.0
+
+
+def test_datasheet_defaults_match_the_simple_losses():
+    from custom_components.virtual_pv import const as c
+
+    total = 1.0
+    for pct in (c.DEFAULT_OTHER_LOSSES_PCT, c.DEFAULT_FIRST_YEAR_LOSS_PCT, 100 - c.DEFAULT_EURO_EFF_PCT):
+        total *= 1 - pct / 100
+    assert total == pytest.approx(1 - c.DEFAULT_LOSSES_PCT / 100, abs=0.001)
 
 
 def test_house_load_with_loads():
@@ -132,7 +180,7 @@ def test_hour_result_matches_live_maths() -> None:
     plane = PlaneParams("a", "South", 12, 35, 180, 0.14, -0.0037, 0.95)
     src = HourInput(grid_import_w=1500, existing_pv_w=400, excluded_w=300, added_w=100)
     r = hour_result([plane], {"a": (700.0, 18.0)}, src, 25000, 0.97, 9600, keep_existing_pv=True)
-    pv = ac_power_w([plane_dc_power_w(plane, 700.0, 18.0)], 25000, 0.97)
+    pv = ac([plane_dc_power_w(plane, 700.0, 18.0)], 25000, 0.97)
     house = house_load_w(1500, 0, 400, 300, 100)
     bal = virtual_balance(house, pv + 400, 9600)
     assert r.pv_w == pytest.approx(pv) and r.house_w == pytest.approx(house)
@@ -142,6 +190,14 @@ def test_hour_result_matches_live_maths() -> None:
     assert r.curtailed_kwh == pytest.approx(energy_kwh(bal.curtailed_w, 3600))
     # today: 1500 − 300 + 100 W from the grid; with the virtual PV: nothing
     assert r.saved_kwh == pytest.approx(1.3)
+
+
+def test_hour_result_datasheet_ages_with_the_hour() -> None:
+    plane = PlaneParams("a", "S", 5, 30, 180, start_ts=START, datasheet=SHEET)
+    ts = START + 11 * YEAR
+    r = hour_result([plane], {"a": (700.0, 18.0)}, HourInput(grid_import_w=100), None, 0.5, None, True, ts)
+    assert r.plane_w["a"] == pytest.approx(plane_dc_power_w(plane, 700.0, 18.0, ts))
+    assert r.pv_w == pytest.approx(r.plane_w["a"] * 0.97)
 
 
 def test_hour_result_replace_mode() -> None:

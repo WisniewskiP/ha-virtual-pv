@@ -54,12 +54,30 @@ CONF_AZIMUTH = "azimuth"
 CONF_LOSSES = "losses_pct"
 CONF_TEMP_COEF = "temp_coef_pct"
 CONF_CALIBRATION = "calibration"
+# How the plane was entered: "simple" (or missing) or "datasheet". A datasheet
+# plane stores its kWp too; its losses exclude the inverter and the ageing.
+CONF_SETUP = "setup"
+SETUP_SIMPLE = "simple"
+SETUP_DATASHEET = "datasheet"
+CONF_MODULE_WP = "module_wp"
+CONF_MODULE_COUNT = "module_count"
+CONF_NOCT = "noct"
+CONF_FIRST_YEAR_LOSS = "first_year_loss_pct"
+CONF_ANNUAL_LOSS = "annual_loss_pct"
+CONF_EURO_EFF = "euro_efficiency_pct"
+CONF_OTHER_LOSSES = "other_losses_pct"
 # Optional "YYYY-MM-DD": the plane produces from this local day on (history and live).
 CONF_PLANE_START = "start_date"
 
 DEFAULT_LOSSES_PCT = 14.0
 DEFAULT_TEMP_COEF_PCT = -0.37
 DEFAULT_CALIBRATION = 1.0
+# Together these give the same total as the simple 14 %: 0.90 · 0.985 · 0.97 = 0.86.
+DEFAULT_OTHER_LOSSES_PCT = 10.0
+DEFAULT_FIRST_YEAR_LOSS_PCT = 1.5
+DEFAULT_EURO_EFF_PCT = 97.0
+DEFAULT_ANNUAL_LOSS_PCT = 0.4
+DEFAULT_NOCT = 45.0
 DEFAULT_AZIMUTH = 180.0
 # 100 %: the default 14 % plane losses (PVGIS) already include the inverter.
 DEFAULT_INVERTER_EFF_PCT = 100.0
@@ -83,3 +101,7 @@ OPEN_METEO_SATELLITE_MODEL = "eumetsat_sarah3"
 OPEN_METEO_MAX_PAST_DAYS = 92
 # Back-fill waits until the live entities have their first hourly statistic.
 HISTORY_RETRY = timedelta(minutes=20)
+# After errors the wait doubles up to this, so that a long outage or a used-up limit costs few requests.
+HISTORY_RETRY_MAX = timedelta(hours=12)
+# A source that does not exist for this long is reported under Repairs.
+SOURCE_MISSING_AFTER = timedelta(minutes=5)

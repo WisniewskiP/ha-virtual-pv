@@ -10,7 +10,7 @@
 
 Virtual PV takes your house's **real grid measurement** and a **modelled PV system**. From those it produces **virtual grid counters**: import and export as if the PV system existed. These counters work in the Energy dashboard. They are also meant as input for [battery_sim](https://github.com/hif2k1/battery_sim), which adds a virtual battery.
 
-**Status:** version 0.7.0, an early version. It works with any number of PV planes per system and supports excluded and added loads, an export limit, the saved grid energy, a history back-fill and diagnostics. How close the values are to reality: see [Accuracy](#accuracy).
+**Status:** version 0.8.0, an early version. It works with any number of PV planes per system, entered with simple values or from the datasheets, and supports excluded and added loads, an export limit, the saved grid energy, a history back-fill and diagnostics. How close the values are to reality: see [Accuracy](#accuracy).
 
 ## Installation
 
@@ -41,8 +41,12 @@ Then add it, see [Setup](#setup).
    P_dc  = kWp · G/1000 · (1 + γ·(Tcell − 25)) · (1 − losses) · calibration
    P_ac  = min(Σ P_dc · η_inv, AC limit)
    ```
+   This is a simple plane. A plane [from a datasheet](#from-datasheet) uses the same formula with three differences: `NOCT − 20` instead of 25 K, its own inverter efficiency, and the ageing of the modules:
+   ```
+   P_dc  = … · (1 − first-year loss − yearly loss · years after the first)
+   ```
    - Defaults: losses 14 % (PVGIS default, includes the inverter), γ = −0.37 %/K, calibration 1.0.
-   - **Inverter efficiency η_inv** is configurable per system; the default is **100 %**, because the 14 % already covers the inverter.
+   - **Inverter efficiency η_inv** is configurable per system, for the simple planes; the default is **100 %**, because the 14 % already covers the inverter.
      - If your plane losses exclude the inverter, set the inverter's efficiency, e.g. 96 %.
      - The efficiency applies before the AC limit.
    - Efficiencies elsewhere: each plane has its losses and temperature coefficient.
@@ -114,12 +118,21 @@ Diagnostics download: configuration without the location, the planes, the last w
 
 Settings → Devices & services → Add integration → **Virtual PV**.
 
-The setup has four steps: sources, system, history and the first PV plane. All fields are explained in [Settings](#settings).
+The setup has four steps: sources, system, history and the first PV plane. A plane can be entered in two ways: [simple](#simple) or [from the datasheets](#from-datasheet). All fields are explained in [Settings](#settings).
 
 Afterwards:
-- **More planes:** the system's "⋮" → *Add PV plane*. Each plane can be reconfigured or deleted.
+- **More planes:** the system's "⋮" → *Add PV plane*. Each plane can be reconfigured, also from one way to the other, or deleted.
 - **Changing settings:** *Configure* changes everything except the location.
 - Either reloads the system; the counters keep their values.
+- **Renaming entities** is fine: the counters and the history follow the new entity id. If you rename or remove one of the *source* sensors, a message under Settings → Repairs tells you; choose the sensor again under *Configure*.
+
+### Deleting a system or a plane
+
+- Home Assistant's own delete dialog says nothing about the statistics, and an integration can't add a text there. So **after** deleting, a warning appears under Settings → **Repairs**. Confirm it there to delete the long-term statistics of the deleted system or plane too.
+- **This can't be undone.** The history can be calculated again, but the hours recorded live are gone.
+- To keep the statistics, choose *Ignore* for that message.
+- If you add a system or plane with the same name, it is a new one and its counters start at 0. Old statistics under the same entity ids are then deleted without asking again, because old and new values would mix.
+- To change the location, delete the system and add it again.
 
 ## Settings
 
@@ -132,7 +145,7 @@ All source sensors are power sensors (W or kW).
 | Setting | Default | Meaning |
 |---|---|---|
 | Name | Virtual PV | name of the system and start of its entity ids |
-| Latitude, longitude | your HA home | location for the weather data; can't be changed later |
+| Latitude, longitude | your HA home | location for the weather data; can't be changed later, only by [deleting](#deleting-a-system-or-a-plane) the system and adding it again |
 | Grid import power | **required** | power drawn from the grid at your meter. A signed sensor (+ import / − export) also works |
 | Grid export power | – | only if your meter reports export in a separate sensor |
 | Existing PV power | – | production of a PV system you already have, e.g. a balcony system |
@@ -145,7 +158,7 @@ All source sensors are power sensors (W or kW).
 | Setting | Default | Meaning |
 |---|---|---|
 | Inverter AC limit | 10 kW | highest AC power of the inverter, for all planes together. See "rated AC output power" on its datasheet |
-| Inverter efficiency | 100 % | leave at 100 % if the planes' losses already include the inverter (the default 14 % do) |
+| Inverter efficiency | 100 % | for simple planes only; planes from a datasheet have their own. Leave at 100 % if the planes' losses already include the inverter (the default 14 % do) |
 | Export limit | Off | **Off**, **fixed kW**, or **percent of the total kWp**. Surplus above it is curtailed |
 | Export limit (kW) | – | required for "fixed kW" |
 | Export limit (%) | 60 % | used only for "percent" |
@@ -159,7 +172,14 @@ All source sensors are power sensors (W or kW).
 
 ### Step 4: PV plane
 
-A plane is a group of modules with the same tilt and direction. An east/west roof has two.
+A plane is a group of modules with the same tilt and direction. An east/west roof has two. Choose first how to enter it:
+
+- **Simple:** peak power and one figure for all losses. Enough for a first look.
+- **From datasheet:** for modules and an inverter you have already chosen.
+
+Planes of both kinds can be mixed in one system.
+
+#### Simple
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -171,6 +191,26 @@ A plane is a group of modules with the same tilt and direction. An east/west roo
 | Temperature coefficient | −0.37 %/K | change in power per degree above 25 °C cell temperature. On the module's datasheet as "temperature coefficient of Pmax" |
 | Calibration factor | 1.0 | multiplies the plane's power to match a better reference, see below |
 | Installed from | – | the plane produces from this local day on, in the history and live, e.g. to simulate a later extension. Empty = from the start; a future date works too |
+
+#### From datasheet
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Plane name, tilt, azimuth, calibration factor, installed from | as above | the same as for a simple plane |
+| Module power | **required** | in Wp, "Pmax" at standard test conditions (STC) |
+| Number of modules | **required** | modules in this plane |
+| Temperature coefficient of Pmax | −0.37 %/K | change in power per degree above 25 °C cell temperature |
+| Cell temperature | 45 °C | "NOCT" or, on newer datasheets, "NMOT". A cooler module produces more |
+| Power loss in the first year | 1.5 % | from the performance warranty: 98.5 % after the first year = 1.5 %. Counts from the start |
+| Power loss per year after that | 0.4 % | from the performance warranty. Needs a date in "Installed from"; without one the modules do not age further |
+| Inverter: European efficiency | 97 % | "Euro eta" or weighted efficiency on the inverter's datasheet, not the maximum efficiency. Replaces the system's inverter efficiency for this plane |
+| Other losses | 10 % | not on any datasheet: cables, dirt, snow, shading and differences between modules. **Without** the inverter and ageing, which are entered separately |
+
+- **The module's efficiency is not needed.** The Wp value already includes it; efficiency only says how much roof area the modules take.
+- The inverter's rated AC power is the "Inverter AC limit" in step 2.
+- The four loss defaults together come to about the 14 % of a simple plane.
+- Warranty values are guaranteed minimums; real modules usually lose less.
+- Whether the modules' voltages and currents fit the inverter is **not** checked.
 
 ### Finding the calibration factor
 
@@ -196,7 +236,7 @@ Example: the model gives 1,060 kWh per kWp for a year and PVGIS 1,000 kWh, so th
 | Air temperature, for the past | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api), hourly values from weather reanalysis; the newest hours from the Forecast API | history |
 | Grid, existing PV and other loads, live | your Home Assistant sensors | house load, virtual grid |
 | The same, for the past | Home Assistant's long-term statistics | history |
-| Cell temperature | standard NOCT formula ([explained in pvlib](https://pvlib-python.readthedocs.io/en/stable/reference/generated/pvlib.temperature.ross.html)) with NOCT = 45 °C: `(45 − 20) / 800` = 25 K per 800 W/m² | PV formula |
+| Cell temperature | standard NOCT formula ([explained in pvlib](https://pvlib-python.readthedocs.io/en/stable/reference/generated/pvlib.temperature.ross.html)) with NOCT = 45 °C, or the value from the datasheet: `(45 − 20) / 800` = 25 K per 800 W/m² | PV formula |
 | Default losses of 14 % | [PVGIS](https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/getting-started-pvgis/pvgis-user-manual_en) of the European Commission | default value only |
 
 - **The irradiance is not measured at your house.** Live it comes from weather models, in the history from satellite images, so single hours can be clearly off, especially with changing clouds.
@@ -349,10 +389,11 @@ So that the charts and the Energy dashboard show the virtual system from a start
 - **When:** after setup, as soon as the entities have their first hour of recorded statistics (checked every 20 min). Changing the start date, the history sources, a plane or a system setting rebuilds it automatically; an empty start date removes it.
 - **Calculation, hour by hour,** from the start date up to the hour the entities started recording, with the same model as live, on hourly mean values:
   - irradiance: Open-Meteo's **satellite** data (SARAH-3, hourly GTI per plane). Hours without it (about the newest two days, gaps, places outside its area, e.g. America) use the weather archive, and what that does not cover yet the forecast API's past days;
-  - temperature: the weather archive, then the forecast API's past days. One archive and one satellite request per plane and year;
-  - if the satellite service fails, the history stays as it is and is tried again after 20 min. The diagnostics show how many hours have satellite irradiance (`satellite_hours`);
+  - temperature: the weather archive, then the forecast API's past days. One archive and one satellite request per plane and year, only for the time your sources have statistics for. The requests are spaced out, so several years take a few minutes;
+  - if the satellite service fails, the history stays as it is and is tried again after 20 min, then after longer and longer waits (at most 12 h). Answers already received are kept, so a retry only asks for the rest. The diagnostics show how many hours have satellite irradiance (`satellite_hours`);
   - house load: the hourly **long-term statistics** of the sources. A power sensor gives its hourly mean; an energy sensor (kWh) gives its hourly change. After an outage (HA down), an energy meter's lump is spread evenly over the missing hours;
-  - an hour where the grid source or a load has no statistics is a gap (not counted), as live. Existing PV without statistics counts as 0.
+  - an hour where the grid source or a load has no statistics is a gap (not counted), as live. Existing PV without statistics counts as 0;
+  - a counter that you excluded from the recorder gets no history; the log says so.
 - **History sources** (options → step "history"): another sensor per role whose statistics reach further back than the live power sensor, e.g. the meter's import and export kWh counters, the balcony inverter's kWh counter, the wallbox's meter. Empty = the live source. If the import history sensor counts import only, also set the export one.
 - **Where it goes:** only into the long-term statistics of this integration's **own** entities: PV, virtual import/export, curtailed and saved energy and each plane's total PV energy (as running sums), and PV, house load and virtual grid power (as hourly means). Never into other entities' statistics. The daily/weekly/monthly counters are not back-filled.
 - **Planes with a start date** are left out of every hour before it, and their own total has no rows before it. An export limit in % counts only the planes installed by then; the inverter AC limit applies unchanged all the time.
@@ -395,7 +436,7 @@ docker build -f Dockerfile.test -t virtual-pv-test .
 docker run --rm -v "${PWD}:/src" virtual-pv-test
 ```
 
-94 tests cover the PV model, the setup and options forms, counting (dropouts, limits, saved energy, period changes, restarts), the history back-fill and the diagnostics. They run with Home Assistant 2026.10.4, the version the test package pins.
+132 tests cover the PV model, the setup and options forms (simple and datasheet), counting (dropouts, limits, saved energy, period changes, restarts), the history back-fill, renaming and deleting, weather errors and the diagnostics. They run with Home Assistant 2026.10.4, the version the test package pins.
 
 ## Licence
 

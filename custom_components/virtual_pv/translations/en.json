@@ -18,7 +18,7 @@
       },
       "system": {
         "title": "Inverter, export limit",
-        "description": "Inverter efficiency: leave at 100 % if the plane losses (default 14 %) already include the inverter.",
+        "description": "Inverter AC limit: the rated AC power from the datasheet.\n\nInverter efficiency: only for simple planes. Leave it at 100 % if their losses (default 14 %) already include the inverter. Planes from a datasheet have their own value.",
         "data": {
           "ac_limit_kw": "Inverter AC limit",
           "inverter_efficiency_pct": "Inverter efficiency",
@@ -29,6 +29,18 @@
       },
       "plane": {
         "title": "First PV plane",
+        "description": "How do you want to enter the plane? You can change this later.",
+        "menu_options": {
+          "simple": "Simple",
+          "datasheet": "From datasheet"
+        },
+        "menu_option_descriptions": {
+          "simple": "Peak power and one figure for all losses",
+          "datasheet": "Values from the datasheets of the module and the inverter"
+        }
+      },
+      "simple": {
+        "title": "First PV plane: Simple",
         "description": "Azimuth in compass convention: 180 = south, 90 = east, 270 = west.",
         "data": {
           "plane_name": "Plane name",
@@ -41,6 +53,34 @@
           "start_date": "Installed from (optional)"
         },
         "data_description": {
+          "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
+        }
+      },
+      "datasheet": {
+        "title": "First PV plane: From datasheet",
+        "description": "Take the values from the datasheets of the module and the inverter. The module's efficiency is not needed: the Wp value already includes it.\n\nAzimuth in compass convention: 180 = south, 90 = east, 270 = west.",
+        "data": {
+          "plane_name": "Plane name",
+          "module_wp": "Module power (Pmax)",
+          "module_count": "Number of modules",
+          "tilt": "Tilt (0 = flat, 90 = vertical)",
+          "azimuth": "Azimuth",
+          "temp_coef_pct": "Temperature coefficient of Pmax",
+          "noct": "Cell temperature (NOCT or NMOT)",
+          "first_year_loss_pct": "Power loss in the first year",
+          "annual_loss_pct": "Power loss per year after that",
+          "euro_efficiency_pct": "Inverter: European efficiency",
+          "other_losses_pct": "Other losses",
+          "calibration": "Calibration factor",
+          "start_date": "Installed from (optional)"
+        },
+        "data_description": {
+          "module_wp": "At standard test conditions (STC).",
+          "noct": "NMOT is the newer name. Use the value given in °C.",
+          "first_year_loss_pct": "From the performance warranty, e.g. 98.5 % after the first year = 1.5. Counts from the start.",
+          "annual_loss_pct": "From the performance warranty. Needs a date in \"Installed from\"; without one the modules do not age further.",
+          "euro_efficiency_pct": "Also called \"Euro eta\" or weighted efficiency; not the maximum efficiency. Used for this plane instead of the inverter efficiency of the system.",
+          "other_losses_pct": "Not in a datasheet: cables, dirt, snow, shading and differences between modules. Without the inverter and ageing, which are entered above.",
           "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
         }
       },
@@ -86,7 +126,7 @@
       },
       "system": {
         "title": "Inverter, export limit",
-        "description": "Inverter efficiency: leave at 100 % if the plane losses (default 14 %) already include the inverter.",
+        "description": "Inverter AC limit: the rated AC power from the datasheet.\n\nInverter efficiency: only for simple planes. Leave it at 100 % if their losses (default 14 %) already include the inverter. Planes from a datasheet have their own value.",
         "data": {
           "ac_limit_kw": "Inverter AC limit",
           "inverter_efficiency_pct": "Inverter efficiency",
@@ -131,6 +171,30 @@
       "step": {
         "user": {
           "title": "PV plane",
+          "description": "How do you want to enter the plane? You can change this later.",
+          "menu_options": {
+            "simple": "Simple",
+            "datasheet": "From datasheet"
+          },
+          "menu_option_descriptions": {
+            "simple": "Peak power and one figure for all losses",
+            "datasheet": "Values from the datasheets of the module and the inverter"
+          }
+        },
+        "reconfigure": {
+          "title": "PV plane",
+          "description": "The first way is the one this plane uses now. Pick the other one to convert the plane: shared values are kept, check the rest.",
+          "menu_options": {
+            "simple": "Simple",
+            "datasheet": "From datasheet"
+          },
+          "menu_option_descriptions": {
+            "simple": "Peak power and one figure for all losses",
+            "datasheet": "Values from the datasheets of the module and the inverter"
+          }
+        },
+        "simple": {
+          "title": "PV plane: Simple",
           "description": "Azimuth in compass convention: 180 = south, 90 = east, 270 = west.",
           "data": {
             "plane_name": "Plane name",
@@ -146,20 +210,31 @@
             "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
           }
         },
-        "reconfigure": {
-          "title": "PV plane",
-          "description": "Azimuth in compass convention: 180 = south, 90 = east, 270 = west.",
+        "datasheet": {
+          "title": "PV plane: From datasheet",
+          "description": "Take the values from the datasheets of the module and the inverter. The module's efficiency is not needed: the Wp value already includes it.\n\nAzimuth in compass convention: 180 = south, 90 = east, 270 = west.",
           "data": {
             "plane_name": "Plane name",
-            "kwp": "Peak power",
+            "module_wp": "Module power (Pmax)",
+            "module_count": "Number of modules",
             "tilt": "Tilt (0 = flat, 90 = vertical)",
             "azimuth": "Azimuth",
-            "losses_pct": "System losses",
-            "temp_coef_pct": "Temperature coefficient",
+            "temp_coef_pct": "Temperature coefficient of Pmax",
+            "noct": "Cell temperature (NOCT or NMOT)",
+            "first_year_loss_pct": "Power loss in the first year",
+            "annual_loss_pct": "Power loss per year after that",
+            "euro_efficiency_pct": "Inverter: European efficiency",
+            "other_losses_pct": "Other losses",
             "calibration": "Calibration factor",
             "start_date": "Installed from (optional)"
           },
           "data_description": {
+            "module_wp": "At standard test conditions (STC).",
+            "noct": "NMOT is the newer name. Use the value given in °C.",
+            "first_year_loss_pct": "From the performance warranty, e.g. 98.5 % after the first year = 1.5. Counts from the start.",
+            "annual_loss_pct": "From the performance warranty. Needs a date in \"Installed from\"; without one the modules do not age further.",
+            "euro_efficiency_pct": "Also called \"Euro eta\" or weighted efficiency; not the maximum efficiency. Used for this plane instead of the inverter efficiency of the system.",
+            "other_losses_pct": "Not in a datasheet: cables, dirt, snow, shading and differences between modules. Without the inverter and ageing, which are entered above.",
             "start_date": "Empty = from the start. Otherwise the plane produces from this day on, in the history and live; a future date works too. Hours already recorded live are not recalculated."
           }
         }
@@ -182,6 +257,23 @@
         "kw": "Fixed kW",
         "percent": "Percent of total kWp"
       }
+    }
+  },
+  "issues": {
+    "deleted_statistics": {
+      "title": "Delete the statistics of \"{name}\" too?",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Delete the statistics of \"{name}\"",
+            "description": "\"{name}\" was deleted, but its long-term statistics ({count} sensors) are still in the database.\n\n**Submit deletes them for good.** The hours recorded live cannot be restored, not even by adding the system again.\n\nTo keep them, close this window and choose *Ignore* for this message. If a new system or plane gets the same entity ids, the old statistics are deleted at that moment, because old and new values would mix."
+          }
+        }
+      }
+    },
+    "source_missing": {
+      "title": "{name}: a sensor no longer exists",
+      "description": "These sensors chosen in \"{name}\" do not exist any more: {sensors}. They may have been renamed or removed.\n\nWithout the grid sensor or a load, the system does not count; a missing existing PV sensor counts as 0 W. Open the settings of \"{name}\" (Settings → Devices & services → Virtual PV) and choose the right sensors."
     }
   },
   "entity": {
